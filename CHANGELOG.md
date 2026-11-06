@@ -6,8 +6,30 @@ All notable changes to nutjit are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Report division by zero and signed division overflow with source offsets in
+  both JIT modes, without SIGFPE or losing the REPL session. Propagate errors
+  across calls and recursion with an explicit System V result/status ABI.
+- Match interpreter results for empty blocks and the last executed loop body,
+  including nested loops and functions without explicit returns.
+- Reject JIT entry offsets outside emitted code, including executable page
+  padding, and guard page-size rounding overflow.
+- Rebuild objects when included headers change using compiler dependency files.
+
+### Added
+
+- `--no-opt` for independently running the baseline JIT.
+- Three-backend regressions that verify exact exit status and runtime messages,
+  in-process error recovery and executable-memory API tests.
+- An isolated `make sanitize` build with fatal undefined-behavior checks, also
+  run in CI. Documented that generated code itself is not instrumented.
+
+
 ### Changed
 
+- Use compact loads for the full unsigned 32-bit and negative signed 32-bit
+  literal ranges. Document the native ABI change and the trusted-input boundary.
 - Expanded the README with the complete execution architecture, supported
   scope, limitations, and documentation map.
 - Standardized first-party Markdown punctuation.

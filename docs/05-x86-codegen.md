@@ -37,6 +37,11 @@ This is the heart of the project: turning an AST into bytes the CPU will run.
 return nonsense, or the CPU raises `#DE` and your process dies. This is the
 single most common first bug in a hand-rolled x86 backend.
 
+nutjit additionally checks for a zero divisor and `INT64_MIN / -1` before
+`idiv`. These become recoverable errors with source offsets, rather than
+hardware exceptions. Error status propagates through generated frames before
+the host throws; see [the runtime ABI](07-calling-convention.md).
+
 ## The baseline and optimized strategies
 
 Every expression leaves its result in `RAX`:
@@ -58,7 +63,7 @@ nested call.
 Never trust an encoding you haven't checked:
 
 ```bash
-./build/nutjit --dump "1 + 2" 2>&1 | grep -E '^[0-9a-f ]+$' | xxd -r -p > /tmp/c.bin
+./build/nutjit --dump "1 + 2;" 2>&1 | grep -E '^[0-9a-f ]+$' | xxd -r -p > /tmp/c.bin
 objdump -D -b binary -m i386:x86-64 /tmp/c.bin
 ```
 
@@ -82,5 +87,14 @@ shows `(bad)`, you have a byte wrong.
 
 - [felixcloutier.com/x86](https://www.felixcloutier.com/x86/): per-instruction
   encodings.
-- Intel SDM Volume 2: the authority.
+- [Intel SDM Volume 2](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html):
+  the primary authority for `IDIV`, `MOV`, branch and return encodings.
 - [OSDev: X86-64 Instruction Encoding](https://wiki.osdev.org/X86-64_Instruction_Encoding)
+
+## Statement values
+
+An empty block explicitly loads zero rather than leaking a previous `RAX`.
+Each loop reserves an unnamed frame slot initialized to zero, stores the body
+result there after an iteration, and reloads it on exit. The terminating
+condition cannot overwrite the loop value. Nested loops get distinct slots;
+explicit returns still jump directly to the function epilogue.

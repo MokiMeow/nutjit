@@ -39,33 +39,25 @@ pages, changes those pages to read/execute, and invokes the generated entry
 point. Differential tests compare both paths while byte-level tests pin the
 important encodings.
 
-## Measured result
+## Measuring the backends
 
-One representative WSL2 run of `make bench`:
+`make bench` measures `fib(30)` with three interpreter runs, 21 compile samples,
+and 21 executions of each JIT backend. All three must return **832040** before
+any timing is reported. Compile time, execution time and emitted code size are
+reported separately. Results depend on the host and workload; the optimized
+backend is not guaranteed to win on every program.
 
-```
-nutjit benchmark: fib(30), single-threaded medians
-  3 interpreter runs, 21 compile samples, 21 JIT runs
+The optimized backend combines constant folding, compact immediate encodings,
+and a small `R10`/`R11` scratch-register allocator. It spills when an expression
+exhausts the pool or must preserve a value across a call. A positive 32-bit
+literal needs five bytes rather than a ten-byte `movabs`; a negative signed
+32-bit literal needs seven. Checked division and call-error propagation add
+instructions to both backends in exchange for recoverable runtime errors.
 
-  fib(30) = 832040  (all three back ends agree)
-
-  implementation           run (ms) compile (ms)    speedup
-  tree-walking interp       3507.69            -       1.0x
-  nutjit (naive)               5.08        0.001     690.9x
-  nutjit (optimised)           4.72        0.002     742.5x
-
-  code size: naive 208 bytes, optimised 151 bytes
-```
-
-Timing varies by host, so the harness reports medians rather than presenting a
-single sample as a constant. The optimized backend combines constant folding,
-short immediate encodings, and a small `R10`/`R11` scratch-register allocator.
-It spills when an expression exhausts the pool or must preserve a value across
-a call.
-
-```
-$ ./build/nutjit --dump "2 + 3 * 4 - 1;"
-b8 0d 00 00 00        # mov eax, 13: one instruction
+```bash
+./build/nutjit --dump "2 + 3 * 4 - 1;"  # arithmetic folds to mov eax, 13
+./build/nutjit --no-opt --dump "2 + 3 * 4 - 1;"  # inspect the baseline
+make bench
 ```
 
 ## The language
@@ -89,7 +81,13 @@ The language has signed 64-bit integers, `let`, assignment, arithmetic,
 comparisons, `if`/`else`, `while`, and functions with up to six parameters and
 recursion. The validator rejects unknown names, duplicate functions or
 parameters, wrong call arity, top-level `return`, and variables that are not
-definitely declared on every control-flow path.
+definitely declared on every control-flow path. Addition, subtraction and
+multiplication wrap modulo 2^64. Division truncates toward zero and reports
+zero divisors or the unrepresentable `INT64_MIN / -1` quotient.
+
+Blocks evaluate to their last statement, or zero when empty. A `while`
+statement evaluates to its last executed body, or zero if it never runs.
+Functions without an explicit return use their body value.
 
 ## Why it is interesting
 
@@ -99,8 +97,8 @@ definitely declared on every control-flow path.
 - Generated functions follow the System V AMD64 ABI. Temporary expression
   spills are tracked so every generated `call` is correctly 16-byte aligned.
 - JIT pages obey W^X: writable while filled, read/execute while called.
-- A tree-walking interpreter provides an independent oracle. Every behavioral
-  test must agree in both backends.
+- A tree-walking interpreter provides an independent oracle. Behavioral tests compare
+  the interpreter and both JIT modes.
 - Byte-exact golden tests also lock down important instruction encodings and
   call-alignment sequences.
 
@@ -113,7 +111,8 @@ and [the calling-convention notes](docs/07-calling-convention.md).
 sudo apt-get install -y g++ make
 
 make run
-make test                  # 63 differential cases + encoding goldens
+make test                  # three-backend cases, encoding goldens, API tests
+make sanitize              # host undefined-behavior checks
 make bench
 
 ./build/nutjit "let x = 5; x * 2;"
@@ -135,8 +134,9 @@ make bench
 | 5 | Optimisation and interpreter oracle | ✅ done |
 | 6 | REPL, benchmark, tests, CI, and releases | ✅ done |
 
-The release build is warning-free. `make test` currently proves 63 behavioral
-cases through both backends and six byte-level encoding properties.
+The release build is warning-free. `make test` checks the interpreter, naive
+JIT and optimized JIT, including runtime failures and persistent REPL recovery.
+It also checks instruction encodings and executable-memory API boundaries.
 
 ## Inspect the output
 
@@ -158,6 +158,13 @@ ABI. It has no floating-point values, aggregates, garbage collector, native
 object-file output, debugger integration, or cross-platform backend. Benchmark
 claims cover the documented recursive integer workload, not general compiler
 performance.
+
+This is not a sandbox for untrusted code. W^X prevents writes to executable
+pages, but does not bound parser depth, recursion, runtime or memory use.
+Use process isolation and external resource limits for untrusted inputs.
+Division by zero and signed division overflow are diagnosed with a source byte
+offset, without terminating the REPL. Other resource exhaustion remains outside
+that guarantee.
 
 ## Documentation
 

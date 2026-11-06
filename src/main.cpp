@@ -206,13 +206,14 @@ std::string read_file(const std::string &path) {
 } // namespace
 
 int main(int argc, char **argv) {
-    bool dump = false, use_interp = false;
+    bool dump = false, use_interp = false, optimise = true;
     std::string source;
 
     for (int i = 1; i < argc; i++) {
         const std::string arg = argv[i];
         if (arg == "--dump")        dump = true;
         else if (arg == "--interp") use_interp = true;
+        else if (arg == "--no-opt") optimise = false;
         else if (arg == "--bench")  return benchmark();
         else if (arg == "--repl")   return repl();
         else if (arg == "--file") {
@@ -225,13 +226,13 @@ int main(int argc, char **argv) {
 
     if (source.empty() && !std::getline(std::cin, source)) {
         std::fprintf(stderr,
-                     "usage: nutjit [--dump] [--interp] \"<program>\"\n"
+                     "usage: nutjit [--dump] [--interp] [--no-opt] \"<program>\"\n"
                      "       nutjit --file <path> | --repl | --bench\n");
         return 2;
     }
 
     try {
-        const int64_t result = use_interp ? interp_run(source) : jit_run(source, dump);
+        const int64_t result = use_interp ? interp_run(source) : jit_run(source, dump, optimise);
         std::printf("%lld\n", (long long)result);
         return 0;
     } catch (const std::exception &error) {

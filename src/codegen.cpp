@@ -41,6 +41,7 @@
 #include <vector>
 
 #include "codegen.hpp"
+#include "runtime.hpp"
 
 namespace {
 
@@ -112,7 +113,7 @@ void fold(Node &node) {
     case BinOp::Div:
         if (b == 0
                 || (a == std::numeric_limits<int64_t>::min() && b == -1))
-            return;                        // leave hardware faults for run time
+            return;                        // preserve checked runtime errors
         result = a / b; break;
     case BinOp::Lt: result = a <  b; break;
     case BinOp::Gt: result = a >  b; break;
@@ -176,6 +177,9 @@ private:
     int next_slot_ = 0;
     size_t frame_patch_ = 0;
     std::vector<size_t> return_patches_;
+    std::vector<size_t> propagate_patches_;
+    struct ErrorPatch { size_t at; RuntimeError error; size_t pos; };
+    std::vector<ErrorPatch> error_patches_;
     size_t peep_removed_ = 0;
     size_t temp_stack_bytes_ = 0;
     std::vector<uint8_t> free_scratch_{11, 10}; // R10, then R11
@@ -219,9 +223,13 @@ private:
     void mov_rax_imm(int64_t v) {
         // Peephole: a value that fits in 32 bits uses the 5-byte form instead
         // of the 10-byte movabs (writing eax zero-extends into rax for free).
-        if (optimise_ && v >= 0 && v <= 0x7FFFFFFF) {
+        if (optimise_ && v >= 0 && v <= 0xFFFFFFFFLL) {
             b(0xB8); imm32(static_cast<int32_t>(v));
             peep_removed_ += 5;
+        } else if (optimise_ && v < 0 && v >= std::numeric_limits<int32_t>::min()) {
+            bs({0x48, 0xC7, 0xC0});               // mov rax, sign-extended imm32
+            imm32(static_cast<int32_t>(v));
+            peep_removed_ += 3;
         } else {
             bs({0x48, 0xB8}); imm64(v);
         }
@@ -231,6 +239,13 @@ private:
     size_t emit_jump_placeholder(bool conditional_je) {
         if (conditional_je) bs({0x0F, 0x84});
         else                b(0xE9);
+        const size_t at = code_.size();
+        imm32(0);
+        return at;
+    }
+
+    size_t emit_jne_placeholder() {
+        bs({0x0F, 0x85});                         // jne rel32
         const size_t at = code_.size();
         imm32(0);
         return at;
@@ -277,6 +292,8 @@ private:
         locals_.clear();
         next_slot_ = 0;
         return_patches_.clear();
+        propagate_patches_.clear();
+        error_patches_.clear();
         temp_stack_bytes_ = 0;
         free_scratch_ = {11, 10};
 
@@ -313,8 +330,24 @@ private:
         const int32_t frame = ((next_slot_ * 8) + 15) / 16 * 16;
         patch32(frame_patch_, frame);
 
-        bs({0xC9});                       // leave
-        bs({0xC3});                       // ret
+        bs({0x31, 0xD2});                 // xor edx, edx: RuntimeError::None
+        bs({0xC9, 0xC3});                 // leave; ret
+
+        if (!propagate_patches_.empty()) {
+            for (size_t at : propagate_patches_)
+                patch_jump_to_here(at);
+            // Preserve the callee's RAX source offset and RDX error. LEAVE
+            // discards outstanding expression/argument spills without unwinding
+            // C++ through a generated frame or installing signal handlers.
+            bs({0xC9, 0xC3});             // leave; ret
+        }
+        for (const auto &patch : error_patches_) {
+            patch_jump_to_here(patch.at);
+            mov_rax_imm(static_cast<int64_t>(patch.pos));
+            b(0xBA);                     // mov edx, imm32 (zero-extends RDX)
+            imm32(static_cast<int32_t>(patch.error));
+            bs({0xC9, 0xC3});             // leave; ret
+        }
     }
 
     void patch_calls() {
@@ -354,6 +387,8 @@ private:
         }
 
         case NodeKind::Block:
+            if (node.body.empty())
+                mov_rax_imm(0);
             for (const auto &stmt : node.body)
                 compile_node(*stmt);
             break;
@@ -379,13 +414,20 @@ private:
         }
 
         case NodeKind::While: {
+            // A statement's value is observable as a function/program result.
+            // Keep the last body value separate from the terminating condition.
+            const int result_slot = ++next_slot_;
+            mov_rax_imm(0);
+            store_local(result_slot);
             const size_t loop_start = code_.size();
             compile_node(*node.lhs);
             bs({0x48, 0x85, 0xC0});                 // test rax, rax
             const size_t to_end = emit_jump_placeholder(true);
             compile_node(*node.then_branch);
+            store_local(result_slot);
             emit_jump_back(loop_start);
             patch_jump_to_here(to_end);
+            load_local(result_slot);
             break;
         }
 
@@ -418,18 +460,32 @@ private:
         compile_node(*node.rhs);
         bs({0x48, 0x89, 0xC1});                     // mov rcx, rax  (right)
         pop_reg(0);                                  // pop rax       (left)
-        emit_binary_rax_rcx(node.op);
+        emit_binary_rax_rcx(node.op, node.pos);
     }
 
-    void emit_binary_rax_rcx(BinOp op) {
+    void emit_binary_rax_rcx(BinOp op, size_t pos) {
         switch (op) {
         case BinOp::Add: bs({0x48, 0x01, 0xC8}); break;
         case BinOp::Sub: bs({0x48, 0x29, 0xC8}); break;
         case BinOp::Mul: bs({0x48, 0x0F, 0xAF, 0xC1}); break;
-        case BinOp::Div:
+        case BinOp::Div: {
+            // IDIV raises #DE both for a zero divisor and an unrepresentable
+            // quotient. Guard both cases before executing native division.
+            bs({0x48, 0x85, 0xC9});                 // test rcx, rcx
+            error_patches_.push_back({emit_jump_placeholder(true),
+                                      RuntimeError::DivisionByZero, pos});
+            bs({0x48, 0x83, 0xF9, 0xFF});           // cmp rcx, -1
+            const size_t safe_divisor = emit_jne_placeholder();
+            bs({0x48, 0xBA});                       // movabs rdx, INT64_MIN
+            imm64(std::numeric_limits<int64_t>::min());
+            bs({0x48, 0x39, 0xD0});                 // cmp rax, rdx
+            error_patches_.push_back({emit_jump_placeholder(true),
+                                      RuntimeError::DivisionOverflow, pos});
+            patch_jump_to_here(safe_divisor);
             bs({0x48, 0x99});                       // cqo — idiv needs RDX:RAX
             bs({0x48, 0xF7, 0xF9});                 // idiv rcx
             break;
+        }
         default: {
             bs({0x48, 0x39, 0xC8});                 // cmp rax, rcx
             emit_setcc(op);
@@ -544,6 +600,8 @@ private:
             bs({0x48, 0x83, 0xC4, 0x08});           // add rsp, 8
             temp_stack_bytes_ -= 8;
         }
+        bs({0x48, 0x85, 0xD2});                     // test rdx, rdx
+        propagate_patches_.push_back(emit_jne_placeholder());
     }
 
     static NodePtr clone(const Node &node) {

@@ -8,7 +8,8 @@ applies three small, inspectable improvements.
 Pure binary expressions with literal children become one literal AST node.
 Addition, subtraction, and multiplication use explicitly defined
 two's-complement wrapping. Division by zero and `INT64_MIN / -1` remain runtime
-operations so the optimizer never invokes C++ undefined behavior.
+operations so the optimizer never invokes C++ undefined behavior. Both JIT
+modes guard them before `idiv` and return the same diagnostic as the interpreter.
 
 ## Scratch-register allocation
 
@@ -20,13 +21,16 @@ common `push`/`pop` pair and has a safe spill path.
 
 ## Instruction selection
 
-- Nonnegative 32-bit literals use `mov eax, imm32` instead of `movabs`.
+- The full unsigned 32-bit literal range uses five-byte `mov eax, imm32`.
+- Negative signed 32-bit literals use seven-byte `mov rax, imm32` with sign
+  extension (`48 C7 C0`); values outside these ranges keep ten-byte `movabs`.
 - Signed 8-bit right operands use compact immediate forms for arithmetic and
   comparisons.
 - Comparisons normalize results with `setcc` and `movzx`.
 
 `tests/check-encodings.sh` locks down representative byte sequences. Behavioral
-tests independently require the JIT and interpreter to agree.
+tests independently require both JIT modes and the interpreter to agree.
+Use `--no-opt` to inspect or run the naive backend outside the benchmark.
 
 ## Measurement
 

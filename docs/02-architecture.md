@@ -23,7 +23,7 @@ correctness oracle and benchmark baseline.
 | Parser/validator | `src/parser.cpp` | grammar, precedence, names, arity, definite declarations |
 | Optimizer/codegen | `src/codegen.cpp` | folding, register/spill policy, instruction encoding, patches |
 | Interpreter | `src/interp.cpp` | independent AST evaluation |
-| JIT memory | `src/jitmem.cpp` | page allocation, W^X transition, lifetime |
+| JIT memory | `src/jitmem.cpp` | page allocation, W^X transition, entry bounds, runtime status, lifetime |
 | CLI | `src/main.cpp` | modes, persistent REPL, benchmark, error reporting |
 
 ## Backend model
@@ -39,3 +39,14 @@ The AST remains the boundary between frontend and backend. JIT memory is owned
 by a non-copyable RAII object and is writable only during population.
 
 See the [roadmap](04-roadmap.md) and [milestone specs](milestones/).
+
+## Recoverable runtime failures
+
+Both generated backends return a two-register value/status result. Checked
+division branches to error stubs with the source offset; calls propagate errors
+without completing the remaining expression. The host raises an exception only
+after generated frames return. This keeps the REPL alive, and a failed input
+never joins its accumulated successful source. See [runtime ABI](07-calling-convention.md)
+and [security boundaries](06-jit-memory.md).
+
+The evidence and tradeoffs are recorded in [ADR 0004](decisions/0004-checked-runtime-errors.md).

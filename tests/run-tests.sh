@@ -11,35 +11,62 @@ BIN=${1:-build/nutjit}
 pass=0
 fail=0
 
+# Disable core files: a signal is a test failure, never an expected rejection.
+ulimit -c 0
+
 check() {
-    local src="$1" want="$2" jit interp
-    jit=$("$BIN" "$src" 2>/dev/null)
-    interp=$("$BIN" --interp "$src" 2>/dev/null)
-    if [[ "$jit" != "$want" ]]; then
-        printf '  FAIL  %-46s jit=%s want=%s\n' "$src" "${jit:-<error>}" "$want"
-        fail=$((fail + 1))
-    elif [[ "$interp" != "$want" ]]; then
-        printf '  FAIL  %-46s interp=%s want=%s (back ends disagree)\n' \
-               "$src" "${interp:-<error>}" "$want"
-        fail=$((fail + 1))
-    else
-        printf '  ok    %-46s = %s\n' "$src" "$jit"
+    local src="$1" want="$2" mode output status failed=0
+    local -a flags
+    for mode in jit no-opt interp; do
+        flags=()
+        [[ "$mode" == no-opt ]] && flags=(--no-opt)
+        [[ "$mode" == interp ]] && flags=(--interp)
+        output=$("$BIN" "${flags[@]}" "$src" 2>&1)
+        status=$?
+        if [[ $status -ne 0 || "$output" != "$want" ]]; then
+            printf '  FAIL  %s [%s] status=%s output=%s want=%s\n' \
+                   "$src" "$mode" "$status" "${output:-<empty>}" "$want"
+            failed=1
+        fi
+    done
+    if [[ $failed -eq 0 ]]; then
+        printf '  ok    %-46s = %s (all three back ends)\n' "$src" "$want"
         pass=$((pass + 1))
+    else
+        fail=$((fail + 1))
     fi
 }
 
 check_error() {
-    local src="$1" jit_ok=0 interp_ok=0
-    "$BIN" "$src" >/dev/null 2>&1 && jit_ok=1
-    "$BIN" --interp "$src" >/dev/null 2>&1 && interp_ok=1
-    if [[ $jit_ok -ne 0 || $interp_ok -ne 0 ]]; then
-        printf '  FAIL  %-46s accepted (jit=%s interp=%s)\n' \
-               "$src" "$jit_ok" "$interp_ok"
-        fail=$((fail + 1))
-    else
-        printf '  ok    %-46s rejected by both back ends\n' "$src"
+    local src="$1" want="${2:-}" mode output status baseline='' failed=0
+    local -a flags
+    for mode in jit no-opt interp; do
+        flags=()
+        [[ "$mode" == no-opt ]] && flags=(--no-opt)
+        [[ "$mode" == interp ]] && flags=(--interp)
+        output=$("$BIN" "${flags[@]}" "$src" 2>&1)
+        status=$?
+        [[ "$mode" == jit ]] && baseline="$output"
+        if [[ $status -ne 1 || -z "$output" || "$output" != "$baseline" \
+              || ( -n "$want" && "$output" != "nutjit: $want" ) ]]; then
+            printf '  FAIL  %s [%s] status=%s diagnostic=%s expected=%s\n' \
+                   "$src" "$mode" "$status" "${output:-<empty>}" "${want:-$baseline}"
+            failed=1
+        fi
+    done
+    if [[ $failed -eq 0 ]]; then
+        printf '  ok    %-46s rejected with exit 1 by all three back ends\n' "$src"
         pass=$((pass + 1))
+    else
+        fail=$((fail + 1))
     fi
+}
+
+# The default expected fault is at the first slash; callers may specify another.
+check_division_error() {
+    local src="$1" kind="$2" prefix="${1%%/*}"
+    local offset="${3:-${#prefix}}"
+    check_error "$src" "division $kind at offset $offset"
 }
 
 echo "----- arithmetic (milestone 0) -----"
@@ -99,6 +126,53 @@ check "fn outer(x) { return inner(x) + 1; } fn inner(x) { return x * 2; } outer(
 check "fn add(a,b){a+b;} fn mul(a,b){a*b;} mul(add(1,2), add(3,4));"  21
 check "fn f(n) { let acc = 0; let i = 0; while (i < n) { acc = acc + i; i = i + 1; } return acc; } f(100);" 4950
 
+echo "----- statement values and evaluation order -----"
+check "{}" 0
+check "42; {}" 0
+check "42; { {} }" 0
+check "if (1) {} else { 42; }" 0
+check "if (0) { 42; } else {}" 0
+check "fn empty() {} empty();" 0
+check "fn empty() { 42; {} } empty();" 0
+check "42; while (0) { 99; }" 0
+check "let i = 0; while (i < 3) { i = i + 1; 17; }" 17
+check "let i = 0; while ((i = i + 1) < 3) {}" 0
+check "fn f() { let i = 0; while (i < 3) { i = i + 1; i * 10; } } f();" 30
+check "fn f() { 42; while (0) { 99; } } f();" 0
+check "fn f() { let i = 0; while (i < 2) { i = i + 1; let j = 0; while (j < 3) { j = j + 1; i * 10 + j; } } } f();" 23
+check "let i = 0; while (i < 2) { i = i + 1; while (0) { 99; } }" 0
+check "fn f() { while (1) { while (1) { return 37; } } 99; } f();" 37
+check "fn f() { return 8; 1 / 0; } f();" 8
+check "let x = 1; (x = x + 1) * (x = x + 1);" 6
+check "let x = 0; (x = 7) - (x = 2);" 5
+check "let x = 0; (x = 8) / (x = 2);" 4
+check "fn digits(a,b,c) { a*100+b*10+c; } let x = 0; digits(x=x+1,x=x+1,x=x+1);" 123
+check "fn pair(a,b) { a*10+b; } let x = 0; pair(x=x+1,pair(x=x+1,x=x+1));" 33
+check "fn sum(a,b,c,d,e,f) { a+b+c+d+e+f; } let x = 0; sum(x=x+1,x=x+1,x=x+1,x=x+1,x=x+1,x=x+1);" 21
+
+echo "----- division faults and untaken paths -----"
+check_division_error "1 / 0;" "by zero"
+check_division_error "let divisor = 0; 123 / divisor;" "by zero"
+check_division_error "(-9223372036854775807 - 1) / -1;" "overflow"
+check_division_error "let n = -9223372036854775807 - 1; let d = -1; n / d;" "overflow"
+check_division_error "fn bad(n) { 9 / n; } fn outer(n) { 5 + bad(n); } 7 * outer(0);" "by zero"
+check_division_error "fn bad(n) { n / -1; } fn outer(n) { bad(n) + 5; } outer(-9223372036854775807 - 1);" "overflow"
+check_division_error "fn bad(n) { if (n == 0) { return 1 / 0; } return 2 + bad(n-1); } bad(8);" "by zero"
+check_division_error "fn pair(a,b) { a+b; } pair(7, 3 / 0);" "by zero"
+check_division_error "fn pair(a,b) { a+b; } pair(3 / 0, (-9223372036854775807 - 1) / -1);" "by zero"
+check_division_error "(1 / 0) + ((-9223372036854775807 - 1) / -1);" "by zero"
+check_division_error "while (1) { 1 / 0; }" "by zero"
+check "if (0) { 1 / 0; } else { 42; }" 42
+check "if (1) { 42; } else { (-9223372036854775807 - 1) / -1; }" 42
+check "while (0) { 1 / 0; }" 0
+check "fn bad() { 1 / 0; } 42;" 42
+check "fn bad() { (-9223372036854775807 - 1) / -1; } 42;" 42
+check "(-9223372036854775807 - 1) / 1;" -9223372036854775808
+check "(-9223372036854775807 - 1) / 2;" -4611686018427387904
+check "-7 / 2;" -3
+check "7 / -2;" -3
+check "0 / -1;" 0
+
 echo "----- errors -----"
 check_error "2 +;"
 check_error "(1 + 2;"
@@ -119,12 +193,41 @@ check_error "9223372036854775808;"
 echo "----- repl persistence -----"
 repl_output=$(printf 'let x = 7;\nx;\nfn twice(n) { return n * 2; }\ntwice(x);\n' \
               | "$BIN" --repl)
+repl_status=$?
 repl_values=$(printf '%s\n' "$repl_output" | sed -n 's/^nutjit> //p')
-if [[ "$repl_values" == $'7\n7\ndefined\n14' ]]; then
+if [[ $repl_status -eq 0 && "$repl_values" == $'7\n7\ndefined\n14' ]]; then
     echo "  ok    variables and functions persist across lines"
     pass=$((pass + 1))
 else
     echo "  FAIL  REPL state did not persist"
+    printf '%s\n' "$repl_output"
+    fail=$((fail + 1))
+fi
+
+# A failed input must neither poison replay nor retain its partial assignment.
+repl_output=$(printf 'let x = 7;\nx = 99; 1 / 0;\nx;\nfn bad() { 1 / 0; }\nbad();\nx + 1;\n' \
+              | "$BIN" --repl 2>&1)
+repl_status=$?
+repl_values=$(printf '%s\n' "$repl_output" | sed -n 's/^nutjit> //p')
+# Offsets include the successfully accumulated source, but not failed inputs.
+if [[ $repl_status -eq 0 && "$repl_values" == $'7\nerror: division by zero at offset 21\n7\ndefined\nerror: division by zero at offset 27\n8' ]]; then
+    echo "  ok    REPL recovers from runtime errors without retaining failed input"
+    pass=$((pass + 1))
+else
+    echo "  FAIL  REPL runtime error recovery"
+    printf '%s\n' "$repl_output"
+    fail=$((fail + 1))
+fi
+
+# A definition on the same failed line must not become part of the session.
+repl_output=$(printf 'fn lost() { 13; } 1 / 0;\nlost();\n42;\n' | "$BIN" --repl 2>&1)
+repl_status=$?
+repl_values=$(printf '%s\n' "$repl_output" | sed -n 's/^nutjit> //p')
+if [[ $repl_status -eq 0 && "$repl_values" == $'error: division by zero at offset 20\nerror: call to undefined function \'lost\' at offset 0\n42' ]]; then
+    echo "  ok    REPL rolls back definitions from failed input"
+    pass=$((pass + 1))
+else
+    echo "  FAIL  REPL retained a failed definition"
     printf '%s\n' "$repl_output"
     fail=$((fail + 1))
 fi

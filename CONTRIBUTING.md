@@ -17,8 +17,8 @@ welcome.
 1. Pick the lowest-numbered unfinished milestone in
    [docs/milestones/](docs/milestones/), or an open issue.
 2. Branch from `main`: `git checkout -b milestone-2-conditionals`.
-3. Implement it. A clean `-Werror` build and `make test` must pass at every
-   commit.
+3. Implement it. A clean `-Werror` build, `make test`, and `make sanitize`
+   must pass at every commit. Use separate build directories for compiler flags.
 4. Add differential cases for behavior and byte-level assertions when an exact
    encoding is part of the contract.
 5. Update the relevant doc and tick the Definition of Done.

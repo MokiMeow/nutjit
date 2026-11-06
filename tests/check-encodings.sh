@@ -43,12 +43,12 @@ expect_contains() {
 expect_exact \
     constant-fold \
     "2 + 3 * 4 - 1;" \
-    "554889e54881ec00000000b800000000b80d000000c9c3"
+    "554889e54881ec00000000b800000000b80d00000031d2c9c3"
 
 expect_exact \
     scratch-register \
     "let x = 2; let y = 3; x + y;" \
-    "554889e54881ec10000000b800000000b802000000488985f8ffffffb803000000488985f0ffffff488b85f8ffffff4989c2488b85f0ffffff4903c2c9c3"
+    "554889e54881ec10000000b800000000b802000000488985f8ffffffb803000000488985f0ffffff488b85f8ffffff4989c2488b85f0ffffff4903c231d2c9c3"
 
 expect_contains \
     immediate-subtract \
@@ -58,5 +58,17 @@ expect_contains \
 alignment_source="fn id(x) { return x; } let y = 3; y + id(4);"
 expect_contains nested-call-align-down "$alignment_source" "4883ec08e8"
 expect_contains nested-call-align-up "$alignment_source" "4883c408"
+
+expect_contains call-error-check "$alignment_source" "4885d20f85"
+expect_contains division-zero-check "let x = 7; x / 2;" "4885c90f84"
+expect_contains division-overflow-check "let x = 7; x / 2;" "4883f9ff0f85"
+expect_contains signed-division "let x = 7; x / 2;" "489948f7f9"
+
+expect_exact unsigned-32-max "4294967295;" \
+    "554889e54881ec00000000b800000000b8ffffffff31d2c9c3"
+expect_exact signed-32-min "-2147483648;" \
+    "554889e54881ec00000000b80000000048c7c00000008031d2c9c3"
+expect_contains wider-than-32 "4294967296;" "48b80000000001000000"
+expect_contains below-signed-32 "-2147483649;" "48b8ffffff7fffffffff"
 
 echo "[ok] encodings"

@@ -4,8 +4,11 @@
  * them to read+execute. Keeping write and execute permissions separate in time
  * (W^X) is what modern OSes expect; some harden against ever allowing both. */
 
+#include <cerrno>
 #include <cstring>
+#include <limits>
 #include <stdexcept>
+#include <string>
 #include <unistd.h>
 #include <sys/mman.h>
 
@@ -20,6 +23,9 @@ JitBuffer::JitBuffer(const std::vector<uint8_t> &code) {
         throw std::runtime_error("jit: could not determine the page size");
 
     const size_t page_size = static_cast<size_t>(page);
+    if (code.size() > std::numeric_limits<size_t>::max() - (page_size - 1))
+        throw std::runtime_error("jit: code buffer size overflows page rounding");
+    code_size_ = code.size();
     size_ = ((code.size() + page_size - 1) / page_size) * page_size;
 
     memory_ = mmap(nullptr, size_, PROT_READ | PROT_WRITE,
@@ -43,4 +49,21 @@ JitBuffer::JitBuffer(const std::vector<uint8_t> &code) {
 JitBuffer::~JitBuffer() {
     if (memory_ != nullptr)
         munmap(memory_, size_);
+}
+
+int64_t JitBuffer::run(size_t entry_offset) const {
+    if (entry_offset >= code_size_)
+        throw std::runtime_error("jit: entry offset outside code buffer");
+    auto base = static_cast<uint8_t *>(memory_);
+    auto fn = reinterpret_cast<Fn>(base + entry_offset);
+    const RuntimeResult result = fn();
+    switch (result.error) {
+    case RuntimeError::None:
+        return result.value;
+    case RuntimeError::DivisionByZero:
+        throw std::runtime_error("division by zero at offset " + std::to_string(result.value));
+    case RuntimeError::DivisionOverflow:
+        throw std::runtime_error("division overflow at offset " + std::to_string(result.value));
+    }
+    throw std::runtime_error("jit: unknown runtime error");
 }

@@ -6,10 +6,14 @@ on:
   pull_request:
     branches: [ main ]
 
+permissions:
+  contents: read
+
 jobs:
   build-and-test:
     # nutjit emits x86-64 machine code, so the runner must be x86-64.
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
 
@@ -23,6 +27,9 @@ jobs:
 
       - name: Run the expression test suite
         run: make test
+
+      - name: Check host undefined behavior
+        run: make sanitize
 
       - name: Show generated machine code
         run: make run

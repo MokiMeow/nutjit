@@ -11,7 +11,8 @@
  * point — the implicit `main` built from the program's top-level statements.
  *
  * The generated entry point is a System V function taking no arguments and
- * returning its value in RAX, so the host can call it as `int64_t(*)()`. */
+ * returning RuntimeResult in RAX/RDX (see runtime.hpp). JitBuffer::run converts
+ * the status into a C++ exception only after the generated frames return. */
 
 struct CompiledProgram {
     std::vector<uint8_t> code;
