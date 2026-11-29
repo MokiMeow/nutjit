@@ -11,6 +11,13 @@ two's-complement wrapping. Division by zero and `INT64_MIN / -1` remain runtime
 operations so the optimizer never invokes C++ undefined behavior. Both JIT
 modes guard them before `idiv` and return the same diagnostic as the interpreter.
 
+After validation and folding, the emitter selects the live arm of an `if`
+with a literal condition. A constant-false `while` keeps its single budget
+charge and returns zero. A constant-true `while` keeps every budget charge
+and its loop exits. Literal left operands in `&&` and `||` skip the
+unreachable operand or evaluate and normalize the operand the language needs.
+[LLVM CFG simplification](https://llvm.org/docs/Passes.html#simplifycfg-simplify-the-cfg)
+
 ## Scratch-register allocation
 
 The optimized emitter uses caller-saved `R10` and `R11` for intermediate

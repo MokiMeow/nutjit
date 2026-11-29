@@ -8,6 +8,9 @@ All notable changes to nutjit are documented here. The format follows
 
 ### Added
 
+- Simplify constant native branches and short-circuit expressions while
+  preserving source validation and exact execution-budget charges.
+
 - Reuse interpreter frames for explicit and implicit tail calls, including
   mutual recursion and returns from inside loops.
 

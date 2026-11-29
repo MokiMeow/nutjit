@@ -237,6 +237,17 @@ check_division_error "0 || (1 / 0);" "by zero"
 check_error "1 || missing;" "undefined variable 'missing' at offset 5"
 check_error "1 & 2;"
 
+echo "----- constant control flow -----"
+check "if (0) { 1 / 0; } else { 1; }" 1
+check "if (3 - 3) { 1 / 0; }" 0
+check "if (1) { let x = 7; } else { let x = 0; } x;" 7
+check "let x = 0; if (x = 4) { x = x + 1; } x;" 5
+check "let x = 0; while (0) { x = 9; } x;" 0
+check "let x = 0; while (-1) { x = x + 1; if (x == 3) { break; } } x;" 3
+check "let x = 0; 1 && (x = 5); 0 || (x = x + 1); x;" 6
+check_division_error "1 && (1 / 0);" "by zero"
+check_error "if (0) { unknown; }" "undefined variable 'unknown' at offset 9"
+
 echo "----- errors -----"
 check_error "2 +;"
 check_error "(1 + 2;"
@@ -279,6 +290,7 @@ check_budget() {
 }
 check_budget 0 "1 + 2;" 0 3
 check_budget 18446744073709551615 "while (0) {}" 0 0
+check_budget 0 "while (0) {}" 1 "nutjit: execution budget exhausted at offset 0"
 check_budget 4 "let i = 0; while (i < 3) { i = i + 1; } i;" 0 3
 check_budget 3 "let i = 0; while (i < 3) { i = i + 1; } i;" 1 "nutjit: execution budget exhausted at offset 11"
 check_budget 1 "while (1) { break; }" 0 0

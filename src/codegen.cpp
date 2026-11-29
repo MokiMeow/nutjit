@@ -428,6 +428,14 @@ private:
             break;
 
         case NodeKind::If: {
+            if (optimise_ && node.lhs->kind == NodeKind::Number) {
+                const auto &arm = node.lhs->value ? node.then_branch : node.else_branch;
+                if (arm)
+                    compile_node(*arm, tail);
+                else
+                    mov_rax_imm(0);
+                break;
+            }
             compile_node(*node.lhs);
             bs({0x48, 0x85, 0xC0});                 // test rax, rax
             const size_t to_else = emit_jump_placeholder(true);
@@ -444,6 +452,12 @@ private:
         }
 
         case NodeKind::While: {
+            const bool constant = optimise_ && node.lhs->kind == NodeKind::Number;
+            if (constant && node.lhs->value == 0) {
+                consume_budget(node.pos);
+                mov_rax_imm(0);
+                break;
+            }
             // A statement's value is observable as a function/program result.
             // Keep the last body value separate from the terminating condition.
             const int result_slot = ++next_slot_;
@@ -451,14 +465,18 @@ private:
             store_local(result_slot);
             const size_t loop_start = code_.size();
             consume_budget(node.pos);
-            compile_node(*node.lhs);
-            bs({0x48, 0x85, 0xC0});                 // test rax, rax
-            const size_t to_end = emit_jump_placeholder(true);
+            std::optional<size_t> to_end;
+            if (!constant) {
+                compile_node(*node.lhs);
+                bs({0x48, 0x85, 0xC0});             // test rax, rax
+                to_end = emit_jump_placeholder(true);
+            }
             loops_.push_back({loop_start, {}});
             compile_node(*node.then_branch);
             store_local(result_slot);
             emit_jump_back(loop_start);
-            patch_jump_to_here(to_end);
+            if (to_end)
+                patch_jump_to_here(*to_end);
             for (size_t patch : loops_.back().exit_patches)
                 patch_jump_to_here(patch);
             loops_.pop_back();
@@ -502,6 +520,18 @@ private:
 
     void compile_binary(const Node &node) {
         if (node.op == BinOp::And || node.op == BinOp::Or) {
+            if (optimise_ && node.lhs->kind == NodeKind::Number) {
+                const bool lhs = node.lhs->value != 0;
+                if ((node.op == BinOp::And && !lhs) ||
+                    (node.op == BinOp::Or && lhs)) {
+                    mov_rax_imm(lhs);
+                } else {
+                    compile_node(*node.rhs);
+                    bs({0x48, 0x85, 0xC0});         // test rax, rax
+                    emit_setcc(BinOp::Ne);
+                }
+                return;
+            }
             compile_node(*node.lhs);
             bs({0x48, 0x85, 0xC0});                 // test rax, rax
             emit_setcc(BinOp::Ne);                    // normalize without changing flags
