@@ -34,6 +34,9 @@ common `push`/`pop` pair and has a safe spill path.
 - Signed 8-bit right operands use compact immediate forms for arithmetic and
   comparisons.
 - Comparisons normalize results with `setcc` and `movzx`.
+- If a comparison feeds an `if` or `while` directly, the emitter branches
+  on the signed comparison flags. A false `if` without an else still returns
+  zero. [Intel instruction reference](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html)
 
 `tests/check-encodings.sh` locks down representative byte sequences. Behavioral
 tests independently require both JIT modes and the interpreter to agree.

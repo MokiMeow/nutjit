@@ -8,6 +8,8 @@ All notable changes to nutjit are documented here. The format follows
 
 ### Added
 
+- Reuse signed comparison flags for native `if` and `while` branches.
+
 - Simplify constant native branches and short-circuit expressions while
   preserving source validation and exact execution-budget charges.
 

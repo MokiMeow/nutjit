@@ -248,6 +248,15 @@ check "let x = 0; 1 && (x = 5); 0 || (x = x + 1); x;" 6
 check_division_error "1 && (1 / 0);" "by zero"
 check_error "if (0) { unknown; }" "undefined variable 'unknown' at offset 9"
 
+echo "----- signed comparison branches -----"
+check "let x = -9; if (x > 2) { 1; }" 0
+check "let x = -9; if (x <= -9) { 31; } else { 4; }" 31
+check "let x = 9; let y = 9; if (x != y) { 1; } else { 2; }" 2
+check "let x = 9; let y = 9; if (x == y) { 7; } else { 8; }" 7
+check "fn rhs() { -7; } let x = -8; if (x >= rhs()) { 6; } else { 5; }" 5
+check "let x = 1; if ((x = x + 1) < (x = x * 2)) { x; } else { 0; }" 4
+check_division_error "let d = 0; if (1 / d < 2) { 7; }" "by zero"
+
 echo "----- errors -----"
 check_error "2 +;"
 check_error "(1 + 2;"

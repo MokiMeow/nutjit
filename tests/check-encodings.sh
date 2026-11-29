@@ -67,6 +67,9 @@ expect_contains short-circuit-or "let x = 1; x || 42;" "4885c00f95c0480fb6c00f85
 expect_exact constant-if "if (2 > 1) { 7; } else { 1 / 0; }" "$(dump_hex '7;')"
 expect_exact constant-false-loop "while (0) { 1 / 0; }" "$(dump_hex '0;')"
 expect_exact constant-short-circuit "0 && (1 / 0);" "$(dump_hex '0;')"
+expect_contains signed-flags-branch \
+    "let x = 9; if (x < 4) { 1; } else { 2; }" \
+    "4883f8040f8d"
 expect_contains division-zero-check "let x = 7; x / 2;" "4885c90f84"
 expect_contains division-overflow-check "let x = 7; x / 2;" "4883f9ff0f85"
 expect_contains signed-division "let x = 7; x / 2;" "489948f7f9"

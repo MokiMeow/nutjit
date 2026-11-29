@@ -256,15 +256,20 @@ private:
 
     /* Emit `jcc`/`jmp` with a placeholder and return the displacement offset. */
     size_t emit_jump_placeholder(bool conditional_je) {
-        if (conditional_je) bs({0x0F, 0x84});
-        else                b(0xE9);
+        if (conditional_je)
+            return emit_conditional_jump(4);
+        b(0xE9);
         const size_t at = code_.size();
         imm32(0);
         return at;
     }
 
     size_t emit_jne_placeholder() {
-        bs({0x0F, 0x85});                         // jne rel32
+        return emit_conditional_jump(5);
+    }
+
+    size_t emit_conditional_jump(uint8_t condition) {
+        bs({0x0F, static_cast<uint8_t>(0x80 | condition)});
         const size_t at = code_.size();
         imm32(0);
         return at;
@@ -436,9 +441,7 @@ private:
                     mov_rax_imm(0);
                 break;
             }
-            compile_node(*node.lhs);
-            bs({0x48, 0x85, 0xC0});                 // test rax, rax
-            const size_t to_else = emit_jump_placeholder(true);
+            const size_t to_else = compile_false_jump(*node.lhs, !node.else_branch);
             compile_node(*node.then_branch, tail);
             if (node.else_branch) {
                 const size_t to_end = emit_jump_placeholder(false);
@@ -466,11 +469,8 @@ private:
             const size_t loop_start = code_.size();
             consume_budget(node.pos);
             std::optional<size_t> to_end;
-            if (!constant) {
-                compile_node(*node.lhs);
-                bs({0x48, 0x85, 0xC0});             // test rax, rax
-                to_end = emit_jump_placeholder(true);
-            }
+            if (!constant)
+                to_end = compile_false_jump(*node.lhs, false);
             loops_.push_back({loop_start, {}});
             compile_node(*node.then_branch);
             store_local(result_slot);
@@ -518,7 +518,20 @@ private:
         }
     }
 
-    void compile_binary(const Node &node) {
+    size_t compile_false_jump(const Node &condition, bool zero_if_false) {
+        if (optimise_ && condition.kind == NodeKind::Binary && is_comparison(condition.op)) {
+            compile_binary(condition, false);
+            if (zero_if_false)
+                mov_rax_imm(0);                     // mov preserves comparison flags
+            // Adjacent x86 condition codes represent opposing predicates.
+            return emit_conditional_jump(comparison_condition(condition.op) ^ 1);
+        }
+        compile_node(condition);
+        bs({0x48, 0x85, 0xC0});                     // test rax, rax
+        return emit_jump_placeholder(true);
+    }
+
+    void compile_binary(const Node &node, bool materialize = true) {
         if (node.op == BinOp::And || node.op == BinOp::Or) {
             if (optimise_ && node.lhs->kind == NodeKind::Number) {
                 const bool lhs = node.lhs->value != 0;
@@ -543,11 +556,11 @@ private:
             patch_jump_to_here(short_circuit);
             return;
         }
-        if (emit_binary_immediate(node))
+        if (emit_binary_immediate(node, materialize))
             return;
         if (optimise_ && node.op != BinOp::Div
                 && !contains_call(*node.rhs) && !free_scratch_.empty()) {
-            compile_binary_register(node);
+            compile_binary_register(node, materialize);
             return;
         }
 
@@ -556,10 +569,10 @@ private:
         compile_node(*node.rhs);
         bs({0x48, 0x89, 0xC1});                     // mov rcx, rax  (right)
         pop_reg(0);                                  // pop rax       (left)
-        emit_binary_rax_rcx(node.op, node.pos);
+        emit_binary_rax_rcx(node.op, node.pos, materialize);
     }
 
-    void emit_binary_rax_rcx(BinOp op, size_t pos) {
+    void emit_binary_rax_rcx(BinOp op, size_t pos, bool materialize) {
         switch (op) {
         case BinOp::Add: bs({0x48, 0x01, 0xC8}); break;
         case BinOp::Sub: bs({0x48, 0x29, 0xC8}); break;
@@ -584,29 +597,33 @@ private:
         }
         default: {
             bs({0x48, 0x39, 0xC8});                 // cmp rax, rcx
-            emit_setcc(op);
+            if (materialize)
+                emit_setcc(op);
             break;
         }
         }
     }
 
-    void emit_setcc(BinOp op) {
-        uint8_t opcode;
+    static uint8_t comparison_condition(BinOp op) {
         switch (op) {
-        case BinOp::Lt: opcode = 0x9C; break;        // setl
-        case BinOp::Gt: opcode = 0x9F; break;        // setg
-        case BinOp::Le: opcode = 0x9E; break;        // setle
-        case BinOp::Ge: opcode = 0x9D; break;        // setge
-        case BinOp::Eq: opcode = 0x94; break;        // sete
-        case BinOp::Ne: opcode = 0x95; break;        // setne
+        case BinOp::Lt: return 0xC;
+        case BinOp::Gt: return 0xF;
+        case BinOp::Le: return 0xE;
+        case BinOp::Ge: return 0xD;
+        case BinOp::Eq: return 0x4;
+        case BinOp::Ne: return 0x5;
         default:
             throw std::runtime_error("codegen: expected a comparison");
         }
+    }
+
+    void emit_setcc(BinOp op) {
+        const uint8_t opcode = static_cast<uint8_t>(0x90 | comparison_condition(op));
         bs({0x0F, opcode, 0xC0});                    // setcc al
         bs({0x48, 0x0F, 0xB6, 0xC0});               // movzx rax, al
     }
 
-    bool emit_binary_immediate(const Node &node) {
+    bool emit_binary_immediate(const Node &node, bool materialize) {
         if (!optimise_ || node.rhs->kind != NodeKind::Number
                 || node.rhs->value < -128 || node.rhs->value > 127
                 || node.op == BinOp::Div)
@@ -625,13 +642,14 @@ private:
             break;
         default:
             bs({0x48, 0x83, 0xF8}); imm8(node.rhs->value); // cmp rax, imm8
-            emit_setcc(node.op);
+            if (materialize)
+                emit_setcc(node.op);
             break;
         }
         return true;
     }
 
-    void compile_binary_register(const Node &node) {
+    void compile_binary_register(const Node &node, bool materialize) {
         compile_node(*node.lhs);
         const uint8_t scratch = free_scratch_.back();
         free_scratch_.pop_back();
@@ -659,7 +677,8 @@ private:
         default:
             // 49 39 C2/C3: cmp r10/r11, rax (left - right)
             bs({0x49, 0x39, static_cast<uint8_t>(0xC0 | (scratch & 7))});
-            emit_setcc(node.op);
+            if (materialize)
+                emit_setcc(node.op);
             break;
         }
 
