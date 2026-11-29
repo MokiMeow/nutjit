@@ -6,6 +6,11 @@ All notable changes to nutjit are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Direct explicit tail calls in the optimized JIT reuse the native stack for
+  self-recursion and mutual recursion.
+
 ### Fixed
 
 - Report division by zero and signed division overflow with source offsets in

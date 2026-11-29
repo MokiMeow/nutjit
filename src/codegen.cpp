@@ -432,8 +432,15 @@ private:
         }
 
         case NodeKind::Return:
-            compile_node(*node.rhs);
-            return_patches_.push_back(emit_jump_placeholder(false));
+            if (optimise_ && node.rhs->kind == NodeKind::Call) {
+                marshal_arguments(*node.rhs);
+                b(0xC9);                             // leave: restore caller's frame
+                b(0xE9);                             // jmp rel32: reuse the return address
+                record_call_target(*node.rhs);
+            } else {
+                compile_node(*node.rhs);
+                return_patches_.push_back(emit_jump_placeholder(false));
+            }
             break;
 
         case NodeKind::Call:
@@ -570,7 +577,7 @@ private:
         free_scratch_.push_back(scratch);
     }
 
-    void compile_call(const Node &node) {
+    void marshal_arguments(const Node &node) {
         if (!declared_.count(node.name))
             throw std::runtime_error("call to undefined function '" + node.name + "'");
 
@@ -585,7 +592,15 @@ private:
             const uint8_t reg = ARG_REGS[i];
             pop_reg(reg);
         }
+    }
 
+    void record_call_target(const Node &node) {
+        call_patches_.push_back({code_.size(), node.name});
+        imm32(0);
+    }
+
+    void compile_call(const Node &node) {
+        marshal_arguments(node);
         // Expression temporaries may have shifted RSP by eight bytes. System V
         // requires 16-byte alignment immediately before CALL.
         const bool needs_padding = temp_stack_bytes_ % 16 != 0;
@@ -594,8 +609,7 @@ private:
             temp_stack_bytes_ += 8;
         }
         b(0xE8);                                    // call rel32
-        call_patches_.push_back({code_.size(), node.name});
-        imm32(0);
+        record_call_target(node);
         if (needs_padding) {
             bs({0x48, 0x83, 0xC4, 0x08});           // add rsp, 8
             temp_stack_bytes_ -= 8;

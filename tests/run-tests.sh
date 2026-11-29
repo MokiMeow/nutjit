@@ -173,6 +173,23 @@ check "-7 / 2;" -3
 check "7 / -2;" -3
 check "0 / -1;" 0
 
+echo "----- tail calls -----"
+check "fn step(n, a, b, c, d, e) { if (n < 1) { return a + 10*b + 100*c + 1000*d + 10000*e; } return step(n-1, b, c, d, e, a); } step(1, 1, 2, 3, 4, 5);" 15432
+check "fn a(n) { let x = n; return b(x - 1, id(42)); } fn b(n, x) { if (n < 1) { return x; } return a(n); } fn id(x) { return x; } 1 + a(10);" 43
+check_division_error "fn a() { return b(); } fn b() { return 1 / 0; } 1 + a();" "by zero"
+check_division_error "fn a() { return b(1 / 0); } fn b(x) { return x; } a();" "by zero"
+
+# The interpreter and reference backend intentionally retain ordinary calls.
+deep_output=$("$BIN" "fn count(n, total) { if (n < 1) { return total; } return count(n-1, total+1); } count(1000000, 0);" 2>&1)
+deep_status=$?
+if [[ $deep_status -eq 0 && "$deep_output" == 1000000 ]]; then
+    echo "  ok    one million native tail calls reuse the stack"
+    pass=$((pass + 1))
+else
+    printf '  FAIL  deep native tail recursion status=%s output=%s\n' "$deep_status" "$deep_output"
+    fail=$((fail + 1))
+fi
+
 echo "----- errors -----"
 check_error "2 +;"
 check_error "(1 + 2;"

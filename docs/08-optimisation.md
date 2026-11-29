@@ -1,7 +1,7 @@
 # 08: Optimisation
 
 The naive backend is retained as the benchmark baseline. The optimized backend
-applies three small, inspectable improvements.
+applies several small, inspectable improvements.
 
 ## Constant folding
 
@@ -31,6 +31,19 @@ common `push`/`pop` pair and has a safe spill path.
 `tests/check-encodings.sh` locks down representative byte sequences. Behavioral
 tests independently require both JIT modes and the interpreter to agree.
 Use `--no-opt` to inspect or run the naive backend outside the benchmark.
+
+## Tail calls
+
+The optimized emitter turns an explicit `return function(args);` into a
+direct jump after evaluating the arguments from left to right and restoring
+the caller's frame with `leave`. The target returns directly to the original
+caller, preserving successful values and division errors through the same
+System V result registers. Self-recursive and mutually recursive direct tail
+calls use constant native stack space. Calls inside arithmetic, arguments,
+and implicit block returns retain ordinary call semantics.
+
+See GCC's [sibling-call optimization](https://gcc.gnu.org/onlinedocs/gcc/Optimize-Options.html)
+and Intel's [instruction reference](https://cdrdv2-public.intel.com/868140/253666-089-sdm-vol-2a.pdf).
 
 ## Measurement
 

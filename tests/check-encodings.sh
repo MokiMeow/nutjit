@@ -60,6 +60,7 @@ expect_contains nested-call-align-down "$alignment_source" "4883ec08e8"
 expect_contains nested-call-align-up "$alignment_source" "4883c408"
 
 expect_contains call-error-check "$alignment_source" "4885d20f85"
+expect_contains direct-tail-jump "fn from() { return to(); } fn to() { return 42; } from();" "c9e9"
 expect_contains division-zero-check "let x = 7; x / 2;" "4885c90f84"
 expect_contains division-overflow-check "let x = 7; x / 2;" "4883f9ff0f85"
 expect_contains signed-division "let x = 7; x / 2;" "489948f7f9"
