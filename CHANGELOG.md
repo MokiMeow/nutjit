@@ -8,6 +8,8 @@ All notable changes to nutjit are documented here. The format follows
 
 ### Added
 
+- Short-circuit `&&` and `||`, plus unary `!`, in both JIT modes and the interpreter.
+
 - Direct explicit tail calls in the optimized JIT reuse the native stack for
   self-recursion and mutual recursion.
 

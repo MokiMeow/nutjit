@@ -121,6 +121,8 @@ void fold(Node &node) {
     case BinOp::Ge: result = a >= b; break;
     case BinOp::Eq: result = a == b; break;
     case BinOp::Ne: result = a != b; break;
+    case BinOp::And: result = a != 0 && b != 0; break;
+    case BinOp::Or: result = a != 0 || b != 0; break;
     default: return;
     }
     node.kind = NodeKind::Number;
@@ -454,6 +456,18 @@ private:
     }
 
     void compile_binary(const Node &node) {
+        if (node.op == BinOp::And || node.op == BinOp::Or) {
+            compile_node(*node.lhs);
+            bs({0x48, 0x85, 0xC0});                 // test rax, rax
+            emit_setcc(BinOp::Ne);                    // normalize without changing flags
+            const size_t short_circuit = node.op == BinOp::And
+                ? emit_jump_placeholder(true) : emit_jne_placeholder();
+            compile_node(*node.rhs);
+            bs({0x48, 0x85, 0xC0});                 // test rax, rax
+            emit_setcc(BinOp::Ne);
+            patch_jump_to_here(short_circuit);
+            return;
+        }
         if (emit_binary_immediate(node))
             return;
         if (optimise_ && node.op != BinOp::Div

@@ -78,12 +78,24 @@ total;
 ```
 
 The language has signed 64-bit integers, `let`, assignment, arithmetic,
-comparisons, `if`/`else`, `while`, and functions with up to six parameters and
+comparisons, short-circuit logic, `if`/`else`, `while`, and functions with up to six parameters and
 recursion. The validator rejects unknown names, duplicate functions or
 parameters, wrong call arity, top-level `return`, and variables that are not
 definitely declared on every control-flow path. Addition, subtraction and
 multiplication wrap modulo 2^64. Division truncates toward zero and reports
 zero divisors or the unrepresentable `INT64_MIN / -1` quotient.
+
+`!` tests for zero, `&&` evaluates its right operand only when the left
+is nonzero, and `||` evaluates its right operand only when the left is zero.
+Each returns 0 or 1. Comparisons bind tighter than `&&`, which binds tighter
+than `||`. Unary `!` binds as tightly as unary minus.
+
+```text
+fn safe_ratio(n, d) { return d != 0 && n / d > 3; }
+safe_ratio(12, 0) || safe_ratio(12, 2);
+```
+
+This program returns 1. The first call skips division by zero.
 
 Blocks evaluate to their last statement, or zero when empty. A `while`
 statement evaluates to its last executed body, or zero if it never runs.

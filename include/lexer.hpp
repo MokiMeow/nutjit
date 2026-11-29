@@ -8,6 +8,7 @@ enum class TokKind {
     Let, If, Else, While, Fn, Return,          // keywords
     Plus, Minus, Star, Slash,
     Lt, Gt, Le, Ge, EqEq, NotEq, Assign,
+    And, Or, Not,
     LParen, RParen, LBrace, RBrace, Comma, Semicolon,
     End,
 };

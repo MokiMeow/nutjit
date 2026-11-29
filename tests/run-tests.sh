@@ -190,6 +190,19 @@ else
     fail=$((fail + 1))
 fi
 
+echo "----- short-circuit logic -----"
+check "1 || 0 && (1 / 0);" 1
+check "0 && (1 / 0);" 0
+check "let x = 0; 0 && (x = 8); 1 || (x = 9); x;" 0
+check "let x = 0; 0 || (x = 8); -3 && (x = x + 7); x;" 15
+check "fn add(a, b) { a + b; } add(-8 && 7, !0 || !8);" 2
+check "let n = 1; while (n < 4 && n != 0) { n = n + 1; } n;" 4
+check "!!(-7) + !(-7) + !(4 != 4);" 2
+check_division_error "fn fail() { 1 / 0; } 1 && fail();" "by zero"
+check_division_error "0 || (1 / 0);" "by zero"
+check_error "1 || missing;" "undefined variable 'missing' at offset 5"
+check_error "1 & 2;"
+
 echo "----- errors -----"
 check_error "2 +;"
 check_error "(1 + 2;"

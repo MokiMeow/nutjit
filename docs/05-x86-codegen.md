@@ -98,3 +98,14 @@ Each loop reserves an unnamed frame slot initialized to zero, stores the body
 result there after an iteration, and reloads it on exit. The terminating
 condition cannot overwrite the loop value. Nested loops get distinct slots;
 explicit returns still jump directly to the function epilogue.
+
+## Short-circuit expressions
+
+`&&` and `||` evaluate the left operand and test it against zero. The emitter
+normalizes it with `SETNE` and `MOVZX`, which preserve the test's flags, then
+uses `JE` for AND or `JNE` for OR to skip the right operand when the result is
+known. On the fallthrough path, the right operand runs and its value is
+normalized in the same way. Both routes join with 0 or 1 in RAX.
+
+The evaluation order follows the [C++ AND](https://eel.is/c++draft/expr.log.and)
+and [C++ OR](https://eel.is/c++draft/expr.log.or) rules.

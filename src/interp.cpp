@@ -93,6 +93,10 @@ private:
 
         case NodeKind::Binary: {
             const int64_t a = eval(*node.lhs, env);
+            if (node.op == BinOp::And)
+                return a != 0 && eval(*node.rhs, env) != 0;
+            if (node.op == BinOp::Or)
+                return a != 0 || eval(*node.rhs, env) != 0;
             const int64_t b = eval(*node.rhs, env);
             switch (node.op) {
             case BinOp::Add: return wrap_add(a, b);
@@ -110,6 +114,8 @@ private:
             case BinOp::Ge: return a >= b;
             case BinOp::Eq: return a == b;
             case BinOp::Ne: return a != b;
+            case BinOp::And:
+            case BinOp::Or: break;
             }
             throw std::runtime_error("unknown operator");
         }

@@ -11,11 +11,13 @@
  *               | block
  *               | expr ';'
  *   expr       := assignment
- *   assignment := IDENT '=' assignment | comparison
+ *   assignment := IDENT '=' assignment | logic_or
+ *   logic_or   := logic_and ('||' logic_and)*
+ *   logic_and  := comparison ('&&' comparison)*
  *   comparison := sum (('<'|'>'|'<='|'>='|'=='|'!=') sum)*
  *   sum        := term (('+'|'-') term)*
  *   term       := factor (('*'|'/') factor)*
- *   factor     := NUMBER | IDENT | IDENT '(' args ')' | '(' expr ')' | '-' factor
+ *   factor     := NUMBER | IDENT | IDENT '(' args ')' | '(' expr ')' | ('-'|'!') factor
  *
  * Precedence falls out of the nesting; left associativity falls out of the
  * loops. */
@@ -184,7 +186,25 @@ private:
             node->rhs = parse_assignment();
             return node;
         }
-        return parse_comparison();
+        return parse_logic_or();
+    }
+
+    NodePtr parse_logic_or() {
+        NodePtr node = parse_logic_and();
+        while (peek().kind == TokKind::Or) {
+            const size_t pos = advance().pos;
+            node = Node::binary(BinOp::Or, std::move(node), parse_logic_and(), pos);
+        }
+        return node;
+    }
+
+    NodePtr parse_logic_and() {
+        NodePtr node = parse_comparison();
+        while (peek().kind == TokKind::And) {
+            const size_t pos = advance().pos;
+            node = Node::binary(BinOp::And, std::move(node), parse_comparison(), pos);
+        }
+        return node;
     }
 
     NodePtr parse_comparison() {
@@ -237,6 +257,10 @@ private:
     }
 
     NodePtr parse_factor() {
+        if (peek().kind == TokKind::Not) {
+            const size_t pos = advance().pos;
+            return Node::binary(BinOp::Eq, parse_factor(), Node::number(0, pos), pos);
+        }
         if (peek().kind == TokKind::Minus) {
             const size_t pos = advance().pos;
             // Unary minus as 0 - x keeps the back ends to one code path.

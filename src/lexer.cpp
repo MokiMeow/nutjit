@@ -92,6 +92,8 @@ std::vector<Token> tokenize(const std::string &source) {
         else if (two('>', '=')) { kind = TokKind::Ge;    i += 2; }
         else if (two('=', '=')) { kind = TokKind::EqEq;  i += 2; }
         else if (two('!', '=')) { kind = TokKind::NotEq; i += 2; }
+        else if (two('&', '&')) { kind = TokKind::And;   i += 2; }
+        else if (two('|', '|')) { kind = TokKind::Or;    i += 2; }
         else {
             switch (c) {
             case '+': kind = TokKind::Plus;      break;
@@ -101,6 +103,7 @@ std::vector<Token> tokenize(const std::string &source) {
             case '<': kind = TokKind::Lt;        break;
             case '>': kind = TokKind::Gt;        break;
             case '=': kind = TokKind::Assign;    break;
+            case '!': kind = TokKind::Not;       break;
             case '(': kind = TokKind::LParen;    break;
             case ')': kind = TokKind::RParen;    break;
             case '{': kind = TokKind::LBrace;    break;
