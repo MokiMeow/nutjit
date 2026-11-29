@@ -337,7 +337,7 @@ private:
         }
 
         mov_rax_imm(0);                   // functions default to returning 0
-        compile_node(*fn.then_branch);
+        compile_node(*fn.then_branch, true);
         if (temp_stack_bytes_ != 0)
             throw std::runtime_error("codegen: unbalanced temporary stack");
         if (free_scratch_.size() != 2)
@@ -394,7 +394,7 @@ private:
     }
 
     // ---- statements and expressions ----
-    void compile_node(const Node &node) {
+    void compile_node(const Node &node, bool tail = false) {
         switch (node.kind) {
         case NodeKind::Number:
             mov_rax_imm(node.value);
@@ -419,8 +419,8 @@ private:
         case NodeKind::Block:
             if (node.body.empty())
                 mov_rax_imm(0);
-            for (const auto &stmt : node.body)
-                compile_node(*stmt);
+            for (size_t i = 0; i < node.body.size(); i++)
+                compile_node(*node.body[i], tail && i + 1 == node.body.size());
             break;
 
         case NodeKind::Binary:
@@ -431,11 +431,11 @@ private:
             compile_node(*node.lhs);
             bs({0x48, 0x85, 0xC0});                 // test rax, rax
             const size_t to_else = emit_jump_placeholder(true);
-            compile_node(*node.then_branch);
+            compile_node(*node.then_branch, tail);
             if (node.else_branch) {
                 const size_t to_end = emit_jump_placeholder(false);
                 patch_jump_to_here(to_else);
-                compile_node(*node.else_branch);
+                compile_node(*node.else_branch, tail);
                 patch_jump_to_here(to_end);
             } else {
                 patch_jump_to_here(to_else);
@@ -480,10 +480,7 @@ private:
 
         case NodeKind::Return:
             if (optimise_ && node.rhs->kind == NodeKind::Call) {
-                marshal_arguments(*node.rhs);
-                b(0xC9);                             // leave: restore caller's frame
-                b(0xE9);                             // jmp rel32: reuse the return address
-                record_call_target(*node.rhs);
+                compile_tail_call(*node.rhs);
             } else {
                 compile_node(*node.rhs);
                 return_patches_.push_back(emit_jump_placeholder(false));
@@ -491,7 +488,10 @@ private:
             break;
 
         case NodeKind::Call:
-            compile_call(node);
+            if (optimise_ && tail)
+                compile_tail_call(node);
+            else
+                compile_call(node);
             break;
 
         case NodeKind::Function:
@@ -656,6 +656,13 @@ private:
     void record_call_target(const Node &node) {
         call_patches_.push_back({code_.size(), node.name});
         imm32(0);
+    }
+
+    void compile_tail_call(const Node &node) {
+        marshal_arguments(node);
+        b(0xC9);                                    // leave: restore caller's frame
+        b(0xE9);                                    // jmp rel32: reuse the return address
+        record_call_target(node);
     }
 
     void compile_call(const Node &node) {

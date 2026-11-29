@@ -174,6 +174,10 @@ check "7 / -2;" -3
 check "0 / -1;" 0
 
 echo "----- tail calls -----"
+check "fn f(n) { if (n == 0) { 77; } else { { f(n-1); } } } f(11);" 77
+check "fn id(x) { x; } fn f() { if (0) { id(9); } } f();" 0
+check "fn plus(x) { x + 1; } fn f() { let i = 0; while (i < 3) { i = plus(i); } } f();" 3
+check_division_error "fn f() { { g(); } } fn g() { 1 / 0; } f();" "by zero"
 check "fn step(n, a, b, c, d, e) { if (n < 1) { return a + 10*b + 100*c + 1000*d + 10000*e; } return step(n-1, b, c, d, e, a); } step(1, 1, 2, 3, 4, 5);" 15432
 check "fn a(n) { let x = n; return b(x - 1, id(42)); } fn b(n, x) { if (n < 1) { return x; } return a(n); } fn id(x) { return x; } 1 + a(10);" 43
 check_division_error "fn a() { return b(); } fn b() { return 1 / 0; } 1 + a();" "by zero"
@@ -187,6 +191,16 @@ if [[ $deep_status -eq 0 && "$deep_output" == 1000000 ]]; then
     pass=$((pass + 1))
 else
     printf '  FAIL  deep native tail recursion status=%s output=%s\n' "$deep_status" "$deep_output"
+    fail=$((fail + 1))
+fi
+
+implicit_output=$(timeout 10s "$BIN" "fn count(n, total) { if (n == 0) { total; } else { { count(n-1, total+1); } } } count(1000000, 0);" 2>&1)
+implicit_status=$?
+if [[ $implicit_status -eq 0 && "$implicit_output" == 1000000 ]]; then
+    echo "  ok    one million implicit native tail calls reuse the stack"
+    pass=$((pass + 1))
+else
+    printf '  FAIL  deep native implicit tail recursion status=%s output=%s\n' "$implicit_status" "$implicit_output"
     fail=$((fail + 1))
 fi
 
@@ -261,6 +275,7 @@ check_budget 1 "while (1) { break; }" 0 0
 check_budget 20 "while (1) { continue; }" 1 "nutjit: execution budget exhausted at offset 0"
 check_budget 4 "fn f(n) { if (n == 0) { return 42; } return f(n-1); } f(3);" 0 42
 check_budget 3 "fn f(n) { if (n == 0) { return 42; } return f(n-1); } f(3);" 1 "nutjit: execution budget exhausted at offset 0"
+check_budget 3 "fn f(n) { if (n == 0) { 42; } else { f(n-1); } } f(3);" 1 "nutjit: execution budget exhausted at offset 0"
 check_budget 1 "fn f() { 9; } let n = 0; while (n < 1) { n = f(); } n;" 1 "nutjit: execution budget exhausted at offset 0"
 
 budget_repl=$(printf 'while (1) { continue; }\n40 + 2;\n' | timeout 10s "$BIN" --repl --budget 3)

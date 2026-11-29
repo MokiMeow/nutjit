@@ -111,6 +111,8 @@ applies to the full replay of each input. Failed input is discarded.
 Blocks evaluate to their last statement, or zero when empty. A `while`
 statement evaluates to its last executed body, or zero if it never runs.
 Functions without an explicit return use their body value.
+The optimized JIT can reuse a frame for a direct call that supplies that
+value, including a call in the final branch of an `if` or a trailing block.
 
 `break;` exits the innermost `while` loop. `continue;` starts that loop's next
 condition check. Both keep any effects already performed in the iteration.

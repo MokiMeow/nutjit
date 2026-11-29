@@ -8,6 +8,9 @@ All notable changes to nutjit are documented here. The format follows
 
 ### Added
 
+- Optimize direct calls in implicit tail positions across final blocks and
+  conditionals.
+
 - Optional execution budgets for while conditions and function entries, with a
   recoverable diagnostic across both JIT modes, the interpreter and the REPL.
 

@@ -39,11 +39,16 @@ direct jump after evaluating the arguments from left to right and restoring
 the caller's frame with `leave`. The target returns directly to the original
 caller, preserving successful values and division errors through the same
 System V result registers. Self-recursive and mutually recursive direct tail
-calls use constant native stack space. Calls inside arithmetic, arguments,
-and implicit block returns retain ordinary call semantics.
+calls use constant native stack space. Calls inside arithmetic or argument
+expressions retain ordinary call semantics. The last statement in a function body
+and the last statement of a block or branch in that position also inherit
+tail position. Loop bodies still have a pending next iteration.
 
 See GCC's [sibling-call optimization](https://gcc.gnu.org/onlinedocs/gcc/Optimize-Options.html)
 and Intel's [instruction reference](https://cdrdv2-public.intel.com/868140/253666-089-sdm-vol-2a.pdf).
+[Scheme's tail context rules](https://standards.scheme.org/corrected-r7rs/r7rs-Z-H-5.html)
+describe the same distinction between a final expression and work that
+must run after a call.
 
 ## Measurement
 

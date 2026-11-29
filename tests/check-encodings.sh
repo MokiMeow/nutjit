@@ -61,6 +61,7 @@ expect_contains nested-call-align-up "$alignment_source" "4883c408"
 
 expect_contains call-error-check "$alignment_source" "4885d20f85"
 expect_contains direct-tail-jump "fn from() { return to(); } fn to() { return 42; } from();" "c9e9"
+expect_contains implicit-tail-jump "fn from() { if (1) { to(); } } fn to() { 42; } 1 + from();" "c9e9"
 expect_contains short-circuit-and "let x = 0; x && 42;" "4885c00f95c0480fb6c00f84"
 expect_contains short-circuit-or "let x = 1; x || 42;" "4885c00f95c0480fb6c00f85"
 expect_contains division-zero-check "let x = 7; x / 2;" "4885c90f84"
