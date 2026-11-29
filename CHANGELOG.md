@@ -6,6 +6,30 @@ All notable changes to nutjit are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Reuse signed comparison flags for native `if` and `while` branches.
+
+- Simplify constant native branches and short-circuit expressions while
+  preserving source validation and exact execution-budget charges.
+
+- Reuse interpreter frames for explicit and implicit tail calls, including
+  mutual recursion and returns from inside loops.
+
+- Optimize direct calls in implicit tail positions across final blocks and
+  conditionals.
+
+- Optional execution budgets for while conditions and function entries, with a
+  recoverable diagnostic across both JIT modes, the interpreter and the REPL.
+
+- `break;` and `continue;` for the innermost while loop, with positioned
+  diagnostics and matching behavior across execution modes.
+
+- Short-circuit `&&` and `||`, plus unary `!`, in both JIT modes and the interpreter.
+
+- Direct explicit tail calls in the optimized JIT reuse the native stack for
+  self-recursion and mutual recursion.
+
 ### Fixed
 
 - Report division by zero and signed division overflow with source offsets in

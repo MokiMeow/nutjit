@@ -78,16 +78,60 @@ total;
 ```
 
 The language has signed 64-bit integers, `let`, assignment, arithmetic,
-comparisons, `if`/`else`, `while`, and functions with up to six parameters and
+comparisons, short-circuit logic, `if`/`else`, `while`, and functions with up to six parameters and
 recursion. The validator rejects unknown names, duplicate functions or
 parameters, wrong call arity, top-level `return`, and variables that are not
 definitely declared on every control-flow path. Addition, subtraction and
 multiplication wrap modulo 2^64. Division truncates toward zero and reports
 zero divisors or the unrepresentable `INT64_MIN / -1` quotient.
 
+`!` tests for zero, `&&` evaluates its right operand only when the left
+is nonzero, and `||` evaluates its right operand only when the left is zero.
+Each returns 0 or 1. Comparisons bind tighter than `&&`, which binds tighter
+than `||`. Unary `!` binds as tightly as unary minus.
+
+```text
+fn safe_ratio(n, d) { return d != 0 && n / d > 3; }
+safe_ratio(12, 0) || safe_ratio(12, 2);
+```
+
+This program returns 1. The first call skips division by zero.
+
+### Execution budget
+
+```sh
+./build/nutjit --budget 1000 'while (1) { continue; }'
+```
+
+The command exits with a source-positioned budget error. A budget spends
+one unit before each while condition and each function entry, including tail
+calls. Both JIT modes and `--interp` use the same rule. In the REPL the budget
+applies to the full replay of each input. Failed input is discarded.
+
+The optimized JIT and interpreter both return `1` for this mutual recursion.
+The 12,001-unit budget covers every entry, including the initial call and
+the base case. With `--budget 12000` the same program stops at the last
+function entry.
+
+```sh
+make all
+program='fn even(n) { if (n == 0) { 1; } else { odd(n-1); } }
+fn odd(n) { if (n == 0) { 0; } else { even(n-1); } }
+even(12000);'
+./build/nutjit --budget 12001 "$program"
+./build/nutjit --interp --budget 12001 "$program"
+```
+
 Blocks evaluate to their last statement, or zero when empty. A `while`
 statement evaluates to its last executed body, or zero if it never runs.
 Functions without an explicit return use their body value.
+The optimized JIT can reuse a frame for a direct call that supplies that
+value, including a call in the final branch of an `if` or a trailing block.
+
+`break;` exits the innermost `while` loop. `continue;` starts that loop's next
+condition check. Both keep any effects already performed in the iteration.
+The loop result comes from the last iteration that reached the end of its body,
+or zero if no iteration completed.
 
 ## Why it is interesting
 
@@ -98,7 +142,9 @@ Functions without an explicit return use their body value.
   spills are tracked so every generated `call` is correctly 16-byte aligned.
 - JIT pages obey W^X: writable while filled, read/execute while called.
 - A tree-walking interpreter provides an independent oracle. Behavioral tests compare
-  the interpreter and both JIT modes.
+  the interpreter and both JIT modes. The interpreter reuses its function frame
+  for explicit and implicit tail calls, so it can check deep recursion with
+  `--interp` and the same optional execution budget.
 - Byte-exact golden tests also lock down important instruction encodings and
   call-alignment sequences.
 
@@ -146,6 +192,8 @@ It also checks instruction encodings and executable-memory API boundaries.
 objdump -D -b binary -m i386:x86-64 /tmp/nutjit-code.bin
 ```
 
+[Compare optimized and baseline division](docs/08-optimisation.md#inspect-constant-division).
+
 ## Requirements
 
 Linux or WSL2 on x86-64 with `g++` (C++17) and `make`. The JIT deliberately
@@ -160,7 +208,8 @@ claims cover the documented recursive integer workload, not general compiler
 performance.
 
 This is not a sandbox for untrusted code. W^X prevents writes to executable
-pages, but does not bound parser depth, recursion, runtime or memory use.
+pages. The optional budget limits loop and call checks. External limits
+still govern compilation, stack depth, time and memory.
 Use process isolation and external resource limits for untrusted inputs.
 Division by zero and signed division overflow are diagnosed with a source byte
 offset, without terminating the REPL. Other resource exhaustion remains outside

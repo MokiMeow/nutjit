@@ -7,18 +7,21 @@ nutjit tests behavior and encoding independently.
 
 `make test` runs:
 
-1. `tests/run-tests.sh`: 108 language and REPL cases. Programs must return the
+1. `tests/run-tests.sh`: language and REPL cases. Programs must return the
    expected value with exit 0 in the interpreter, optimized JIT and `--no-opt`
    JIT. Rejections require exit 1, not merely a nonzero code that could hide a
    signal crash. Runtime failures must have identical messages and byte offsets.
-2. `tests/check-encodings.sh`: 13 exact or structural byte checks for folding,
+2. `tests/check-encodings.sh`: exact or structural byte checks for folding,
    scratch arithmetic, literal boundaries, call alignment, error propagation,
-   and guarded signed division.
+   guarded signed division, and constant power-of-two division.
 3. `tests/runtime-tests.cpp`: in-process buffer reuse after failures, logical
    code bounds and page padding, effective read/execute-only mapping permissions,
    plus 500 deterministically generated expressions
    compared with both JIT modes. The generator prints its seed, case and source
    on failure and covers wrapping arithmetic, assignments, calls and spills.
+   A separate grid checks every optimized power-of-two divisor against C++
+   integer division for eight signed boundary inputs. The CLI checks division
+   by zero and overflow for the minimum integer divided by minus one.
 
 The REPL tests confirm that a failed input does not persist assignments or
 function definitions, and that the last successful session still works.

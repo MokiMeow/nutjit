@@ -16,6 +16,8 @@ enum class NodeKind {
     Let,      // let x = expr;
     If,       // if (cond) { .. } else { .. }
     While,    // while (cond) { .. }
+    Break,    // break;
+    Continue, // continue;
     Block,    // { stmt* }
     Call,     // f(a, b)
     Return,   // return expr;
@@ -23,7 +25,7 @@ enum class NodeKind {
     Program,  // functions + top-level statements
 };
 
-enum class BinOp { Add, Sub, Mul, Div, Lt, Gt, Le, Ge, Eq, Ne };
+enum class BinOp { Add, Sub, Mul, Div, Lt, Gt, Le, Ge, Eq, Ne, And, Or };
 
 inline bool is_comparison(BinOp op) {
     return op == BinOp::Lt || op == BinOp::Gt || op == BinOp::Le

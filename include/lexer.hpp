@@ -6,8 +6,10 @@
 enum class TokKind {
     Number, Ident,
     Let, If, Else, While, Fn, Return,          // keywords
+    Break, Continue,
     Plus, Minus, Star, Slash,
     Lt, Gt, Le, Ge, EqEq, NotEq, Assign,
+    And, Or, Not,
     LParen, RParen, LBrace, RBrace, Comma, Semicolon,
     End,
 };

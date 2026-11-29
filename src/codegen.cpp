@@ -121,6 +121,8 @@ void fold(Node &node) {
     case BinOp::Ge: result = a >= b; break;
     case BinOp::Eq: result = a == b; break;
     case BinOp::Ne: result = a != b; break;
+    case BinOp::And: result = a != 0 && b != 0; break;
+    case BinOp::Or: result = a != 0 || b != 0; break;
     default: return;
     }
     node.kind = NodeKind::Number;
@@ -134,7 +136,8 @@ constexpr uint8_t ARG_REGS[6] = {7, 6, 2, 1, 8, 9}; // rdi rsi rdx rcx r8 r9
 
 class Compiler {
 public:
-    explicit Compiler(bool optimise) : optimise_(optimise) {}
+    Compiler(bool optimise, std::optional<uint64_t> budget)
+        : optimise_(optimise), budget_(budget) {}
 
     CompiledProgram compile(const Node &program) {
         // Collect functions first so calls can be resolved to any of them.
@@ -147,7 +150,7 @@ public:
                 compile_function(*stmt);
 
         // The top-level statements become an implicit entry function.
-        const size_t entry = code_.size();
+        size_t entry = code_.size();
         Node main_fn;
         main_fn.kind = NodeKind::Function;
         main_fn.name = "@entry";
@@ -158,6 +161,17 @@ public:
         main_fn.then_branch = std::move(block);
         compile_function(main_fn);
 
+        if (budget_) {
+            // Save the host's callee-saved register and enter the generated
+            // program with an aligned stack. Internal functions share R12.
+            entry = code_.size();
+            bs({0x41, 0x54});                       // push r12
+            bs({0x49, 0xBC});                       // mov r12, imm64
+            imm64(*budget_);
+            b(0xE8);                                // call rel32
+            record_call_target(main_fn);
+            bs({0x41, 0x5C, 0xC3});                 // pop r12; ret
+        }
         patch_calls();
         if (optimise_)
             peephole_report_();
@@ -167,6 +181,7 @@ public:
 private:
     std::vector<uint8_t> code_;
     bool optimise_;
+    std::optional<uint64_t> budget_;
 
     std::map<std::string, size_t> function_offsets_;
     std::set<std::string> declared_;
@@ -177,6 +192,11 @@ private:
     int next_slot_ = 0;
     size_t frame_patch_ = 0;
     std::vector<size_t> return_patches_;
+    struct LoopTarget {
+        size_t condition;
+        std::vector<size_t> exit_patches;
+    };
+    std::vector<LoopTarget> loops_;
     std::vector<size_t> propagate_patches_;
     struct ErrorPatch { size_t at; RuntimeError error; size_t pos; };
     std::vector<ErrorPatch> error_patches_;
@@ -191,8 +211,7 @@ private:
         auto u = static_cast<uint32_t>(v);
         for (int i = 0; i < 4; i++) b(static_cast<uint8_t>((u >> (i * 8)) & 0xFF));
     }
-    void imm64(int64_t v) {
-        auto u = static_cast<uint64_t>(v);
+    void imm64(uint64_t u) {
         for (int i = 0; i < 8; i++) b(static_cast<uint8_t>((u >> (i * 8)) & 0xFF));
     }
     void imm8(int64_t v) {
@@ -237,15 +256,20 @@ private:
 
     /* Emit `jcc`/`jmp` with a placeholder and return the displacement offset. */
     size_t emit_jump_placeholder(bool conditional_je) {
-        if (conditional_je) bs({0x0F, 0x84});
-        else                b(0xE9);
+        if (conditional_je)
+            return emit_conditional_jump(4);
+        b(0xE9);
         const size_t at = code_.size();
         imm32(0);
         return at;
     }
 
     size_t emit_jne_placeholder() {
-        bs({0x0F, 0x85});                         // jne rel32
+        return emit_conditional_jump(5);
+    }
+
+    size_t emit_conditional_jump(uint8_t condition) {
+        bs({0x0F, static_cast<uint8_t>(0x80 | condition)});
         const size_t at = code_.size();
         imm32(0);
         return at;
@@ -302,6 +326,8 @@ private:
         bs({0x48, 0x81, 0xEC});           // sub rsp, imm32
         frame_patch_ = code_.size();
         imm32(0);                         // patched once the slot count is known
+        if (fn.name != "@entry")
+            consume_budget(fn.pos);
 
         // Spill incoming parameters into locals so the rest of codegen treats
         // them exactly like any other variable.
@@ -316,7 +342,7 @@ private:
         }
 
         mov_rax_imm(0);                   // functions default to returning 0
-        compile_node(*fn.then_branch);
+        compile_node(*fn.then_branch, true);
         if (temp_stack_bytes_ != 0)
             throw std::runtime_error("codegen: unbalanced temporary stack");
         if (free_scratch_.size() != 2)
@@ -363,8 +389,17 @@ private:
 
     void peephole_report_() {}
 
+    void consume_budget(size_t pos) {
+        if (!budget_)
+            return;
+        bs({0x4D, 0x85, 0xE4});                    // test r12, r12
+        error_patches_.push_back({emit_jump_placeholder(true),
+                                  RuntimeError::BudgetExhausted, pos});
+        bs({0x49, 0xFF, 0xCC});                    // dec r12
+    }
+
     // ---- statements and expressions ----
-    void compile_node(const Node &node) {
+    void compile_node(const Node &node, bool tail = false) {
         switch (node.kind) {
         case NodeKind::Number:
             mov_rax_imm(node.value);
@@ -389,8 +424,8 @@ private:
         case NodeKind::Block:
             if (node.body.empty())
                 mov_rax_imm(0);
-            for (const auto &stmt : node.body)
-                compile_node(*stmt);
+            for (size_t i = 0; i < node.body.size(); i++)
+                compile_node(*node.body[i], tail && i + 1 == node.body.size());
             break;
 
         case NodeKind::Binary:
@@ -398,14 +433,20 @@ private:
             break;
 
         case NodeKind::If: {
-            compile_node(*node.lhs);
-            bs({0x48, 0x85, 0xC0});                 // test rax, rax
-            const size_t to_else = emit_jump_placeholder(true);
-            compile_node(*node.then_branch);
+            if (optimise_ && node.lhs->kind == NodeKind::Number) {
+                const auto &arm = node.lhs->value ? node.then_branch : node.else_branch;
+                if (arm)
+                    compile_node(*arm, tail);
+                else
+                    mov_rax_imm(0);
+                break;
+            }
+            const size_t to_else = compile_false_jump(*node.lhs, !node.else_branch);
+            compile_node(*node.then_branch, tail);
             if (node.else_branch) {
                 const size_t to_end = emit_jump_placeholder(false);
                 patch_jump_to_here(to_else);
-                compile_node(*node.else_branch);
+                compile_node(*node.else_branch, tail);
                 patch_jump_to_here(to_end);
             } else {
                 patch_jump_to_here(to_else);
@@ -414,30 +455,61 @@ private:
         }
 
         case NodeKind::While: {
+            const bool constant = optimise_ && node.lhs->kind == NodeKind::Number;
+            if (constant && node.lhs->value == 0) {
+                consume_budget(node.pos);
+                mov_rax_imm(0);
+                break;
+            }
             // A statement's value is observable as a function/program result.
             // Keep the last body value separate from the terminating condition.
             const int result_slot = ++next_slot_;
             mov_rax_imm(0);
             store_local(result_slot);
             const size_t loop_start = code_.size();
-            compile_node(*node.lhs);
-            bs({0x48, 0x85, 0xC0});                 // test rax, rax
-            const size_t to_end = emit_jump_placeholder(true);
+            consume_budget(node.pos);
+            std::optional<size_t> to_end;
+            if (!constant)
+                to_end = compile_false_jump(*node.lhs, false);
+            loops_.push_back({loop_start, {}});
             compile_node(*node.then_branch);
             store_local(result_slot);
             emit_jump_back(loop_start);
-            patch_jump_to_here(to_end);
+            if (to_end)
+                patch_jump_to_here(*to_end);
+            for (size_t patch : loops_.back().exit_patches)
+                patch_jump_to_here(patch);
+            loops_.pop_back();
             load_local(result_slot);
             break;
         }
 
+        case NodeKind::Break:
+            if (loops_.empty())
+                throw std::runtime_error("codegen: break outside a while loop");
+            loops_.back().exit_patches.push_back(emit_jump_placeholder(false));
+            break;
+
+        case NodeKind::Continue:
+            if (loops_.empty())
+                throw std::runtime_error("codegen: continue outside a while loop");
+            emit_jump_back(loops_.back().condition);
+            break;
+
         case NodeKind::Return:
-            compile_node(*node.rhs);
-            return_patches_.push_back(emit_jump_placeholder(false));
+            if (optimise_ && node.rhs->kind == NodeKind::Call) {
+                compile_tail_call(*node.rhs);
+            } else {
+                compile_node(*node.rhs);
+                return_patches_.push_back(emit_jump_placeholder(false));
+            }
             break;
 
         case NodeKind::Call:
-            compile_call(node);
+            if (optimise_ && tail)
+                compile_tail_call(node);
+            else
+                compile_call(node);
             break;
 
         case NodeKind::Function:
@@ -446,12 +518,49 @@ private:
         }
     }
 
-    void compile_binary(const Node &node) {
-        if (emit_binary_immediate(node))
+    size_t compile_false_jump(const Node &condition, bool zero_if_false) {
+        if (optimise_ && condition.kind == NodeKind::Binary && is_comparison(condition.op)) {
+            compile_binary(condition, false);
+            if (zero_if_false)
+                mov_rax_imm(0);                     // mov preserves comparison flags
+            // Adjacent x86 condition codes represent opposing predicates.
+            return emit_conditional_jump(comparison_condition(condition.op) ^ 1);
+        }
+        compile_node(condition);
+        bs({0x48, 0x85, 0xC0});                     // test rax, rax
+        return emit_jump_placeholder(true);
+    }
+
+    void compile_binary(const Node &node, bool materialize = true) {
+        if (node.op == BinOp::And || node.op == BinOp::Or) {
+            if (optimise_ && node.lhs->kind == NodeKind::Number) {
+                const bool lhs = node.lhs->value != 0;
+                if ((node.op == BinOp::And && !lhs) ||
+                    (node.op == BinOp::Or && lhs)) {
+                    mov_rax_imm(lhs);
+                } else {
+                    compile_node(*node.rhs);
+                    bs({0x48, 0x85, 0xC0});         // test rax, rax
+                    emit_setcc(BinOp::Ne);
+                }
+                return;
+            }
+            compile_node(*node.lhs);
+            bs({0x48, 0x85, 0xC0});                 // test rax, rax
+            emit_setcc(BinOp::Ne);                    // normalize without changing flags
+            const size_t short_circuit = node.op == BinOp::And
+                ? emit_jump_placeholder(true) : emit_jne_placeholder();
+            compile_node(*node.rhs);
+            bs({0x48, 0x85, 0xC0});                 // test rax, rax
+            emit_setcc(BinOp::Ne);
+            patch_jump_to_here(short_circuit);
+            return;
+        }
+        if (emit_power_of_two_division(node) || emit_binary_immediate(node, materialize))
             return;
         if (optimise_ && node.op != BinOp::Div
                 && !contains_call(*node.rhs) && !free_scratch_.empty()) {
-            compile_binary_register(node);
+            compile_binary_register(node, materialize);
             return;
         }
 
@@ -460,10 +569,10 @@ private:
         compile_node(*node.rhs);
         bs({0x48, 0x89, 0xC1});                     // mov rcx, rax  (right)
         pop_reg(0);                                  // pop rax       (left)
-        emit_binary_rax_rcx(node.op, node.pos);
+        emit_binary_rax_rcx(node.op, node.pos, materialize);
     }
 
-    void emit_binary_rax_rcx(BinOp op, size_t pos) {
+    void emit_binary_rax_rcx(BinOp op, size_t pos, bool materialize) {
         switch (op) {
         case BinOp::Add: bs({0x48, 0x01, 0xC8}); break;
         case BinOp::Sub: bs({0x48, 0x29, 0xC8}); break;
@@ -488,29 +597,63 @@ private:
         }
         default: {
             bs({0x48, 0x39, 0xC8});                 // cmp rax, rcx
-            emit_setcc(op);
+            if (materialize)
+                emit_setcc(op);
             break;
         }
         }
     }
 
-    void emit_setcc(BinOp op) {
-        uint8_t opcode;
+    static uint8_t comparison_condition(BinOp op) {
         switch (op) {
-        case BinOp::Lt: opcode = 0x9C; break;        // setl
-        case BinOp::Gt: opcode = 0x9F; break;        // setg
-        case BinOp::Le: opcode = 0x9E; break;        // setle
-        case BinOp::Ge: opcode = 0x9D; break;        // setge
-        case BinOp::Eq: opcode = 0x94; break;        // sete
-        case BinOp::Ne: opcode = 0x95; break;        // setne
+        case BinOp::Lt: return 0xC;
+        case BinOp::Gt: return 0xF;
+        case BinOp::Le: return 0xE;
+        case BinOp::Ge: return 0xD;
+        case BinOp::Eq: return 0x4;
+        case BinOp::Ne: return 0x5;
         default:
             throw std::runtime_error("codegen: expected a comparison");
         }
+    }
+
+    void emit_setcc(BinOp op) {
+        const uint8_t opcode = static_cast<uint8_t>(0x90 | comparison_condition(op));
         bs({0x0F, opcode, 0xC0});                    // setcc al
         bs({0x48, 0x0F, 0xB6, 0xC0});               // movzx rax, al
     }
 
-    bool emit_binary_immediate(const Node &node) {
+    bool emit_power_of_two_division(const Node &node) {
+        if (!optimise_ || node.op != BinOp::Div || node.rhs->kind != NodeKind::Number)
+            return false;
+
+        const int64_t divisor = node.rhs->value;
+        const uint64_t bits = static_cast<uint64_t>(divisor);
+        const uint64_t magnitude = divisor < 0 ? uint64_t{0} - bits : bits;
+        // The dynamic path handles zero and the INT64_MIN / -1 diagnostic.
+        if (magnitude == 0 || (magnitude & (magnitude - 1)) != 0 || divisor == -1)
+            return false;
+
+        compile_node(*node.lhs);
+        if (divisor == 1)
+            return true;
+
+        unsigned shift = 0;
+        for (uint64_t power = magnitude; power > 1; power >>= 1)
+            ++shift;
+        // Add a bias of 2^shift - 1 only for negative dividends, preserving
+        // division's round-toward-zero semantics with an arithmetic shift.
+        bs({0x48, 0x89, 0xC2});                      // mov rdx, rax
+        bs({0x48, 0xC1, 0xFA, 63});                  // sar rdx, 63
+        bs({0x48, 0xC1, 0xEA}); imm8(64 - shift);    // shr rdx, 64 - shift
+        bs({0x48, 0x01, 0xD0});                      // add rax, rdx
+        bs({0x48, 0xC1, 0xF8}); imm8(shift);         // sar rax, shift
+        if (divisor < 0)
+            bs({0x48, 0xF7, 0xD8});                  // neg rax
+        return true;
+    }
+
+    bool emit_binary_immediate(const Node &node, bool materialize) {
         if (!optimise_ || node.rhs->kind != NodeKind::Number
                 || node.rhs->value < -128 || node.rhs->value > 127
                 || node.op == BinOp::Div)
@@ -529,13 +672,14 @@ private:
             break;
         default:
             bs({0x48, 0x83, 0xF8}); imm8(node.rhs->value); // cmp rax, imm8
-            emit_setcc(node.op);
+            if (materialize)
+                emit_setcc(node.op);
             break;
         }
         return true;
     }
 
-    void compile_binary_register(const Node &node) {
+    void compile_binary_register(const Node &node, bool materialize) {
         compile_node(*node.lhs);
         const uint8_t scratch = free_scratch_.back();
         free_scratch_.pop_back();
@@ -563,14 +707,15 @@ private:
         default:
             // 49 39 C2/C3: cmp r10/r11, rax (left - right)
             bs({0x49, 0x39, static_cast<uint8_t>(0xC0 | (scratch & 7))});
-            emit_setcc(node.op);
+            if (materialize)
+                emit_setcc(node.op);
             break;
         }
 
         free_scratch_.push_back(scratch);
     }
 
-    void compile_call(const Node &node) {
+    void marshal_arguments(const Node &node) {
         if (!declared_.count(node.name))
             throw std::runtime_error("call to undefined function '" + node.name + "'");
 
@@ -585,7 +730,22 @@ private:
             const uint8_t reg = ARG_REGS[i];
             pop_reg(reg);
         }
+    }
 
+    void record_call_target(const Node &node) {
+        call_patches_.push_back({code_.size(), node.name});
+        imm32(0);
+    }
+
+    void compile_tail_call(const Node &node) {
+        marshal_arguments(node);
+        b(0xC9);                                    // leave: restore caller's frame
+        b(0xE9);                                    // jmp rel32: reuse the return address
+        record_call_target(node);
+    }
+
+    void compile_call(const Node &node) {
+        marshal_arguments(node);
         // Expression temporaries may have shifted RSP by eight bytes. System V
         // requires 16-byte alignment immediately before CALL.
         const bool needs_padding = temp_stack_bytes_ % 16 != 0;
@@ -594,8 +754,7 @@ private:
             temp_stack_bytes_ += 8;
         }
         b(0xE8);                                    // call rel32
-        call_patches_.push_back({code_.size(), node.name});
-        imm32(0);
+        record_call_target(node);
         if (needs_padding) {
             bs({0x48, 0x83, 0xC4, 0x08});           // add rsp, 8
             temp_stack_bytes_ -= 8;
@@ -622,7 +781,8 @@ private:
 
 } // namespace
 
-CompiledProgram codegen(const Node &program, bool optimise) {
+CompiledProgram codegen(const Node &program, bool optimise,
+                        std::optional<uint64_t> budget) {
     if (optimise) {
         // fold() mutates, so work on a copy of the tree the caller owns.
         Node copy;
@@ -646,9 +806,9 @@ CompiledProgram codegen(const Node &program, bool optimise) {
         }
         for (auto &stmt : copy.body)
             fold(*stmt);
-        Compiler compiler(true);
+        Compiler compiler(true, budget);
         return compiler.compile(copy);
     }
-    Compiler compiler(false);
+    Compiler compiler(false, budget);
     return compiler.compile(program);
 }
