@@ -7,6 +7,7 @@
  *   statement  := 'let' IDENT '=' expr ';'
  *               | 'if' '(' expr ')' block ('else' block)?
  *               | 'while' '(' expr ')' block
+ *               | ('break' | 'continue') ';'
  *               | 'return' expr ';'
  *               | block
  *               | expr ';'
@@ -155,6 +156,13 @@ private:
             expect(TokKind::RParen, "expected ')'");
             node->then_branch = parse_block();
             return node;
+        }
+
+        if (peek().kind == TokKind::Break || peek().kind == TokKind::Continue) {
+            const Token &token = advance();
+            expect(TokKind::Semicolon, "expected ';'");
+            const NodeKind kind = token.kind == TokKind::Break ? NodeKind::Break : NodeKind::Continue;
+            return Node::make(kind, token.pos);
         }
 
         if (peek().kind == TokKind::Return) {
@@ -311,7 +319,7 @@ using Signatures = std::map<std::string, size_t>;
 }
 
 void validate_node(const Node &node, Names &defined,
-                   const Signatures &signatures, bool in_function) {
+                   const Signatures &signatures, bool in_function, bool in_loop) {
     switch (node.kind) {
     case NodeKind::Number:
         return;
@@ -322,35 +330,35 @@ void validate_node(const Node &node, Names &defined,
         return;
 
     case NodeKind::Let:
-        validate_node(*node.rhs, defined, signatures, in_function);
+        validate_node(*node.rhs, defined, signatures, in_function, in_loop);
         defined.insert(node.name);
         return;
 
     case NodeKind::Assign:
         if (!defined.count(node.name))
             semantic_error(node, "undefined variable '" + node.name + "'");
-        validate_node(*node.rhs, defined, signatures, in_function);
+        validate_node(*node.rhs, defined, signatures, in_function, in_loop);
         return;
 
     case NodeKind::Binary:
-        validate_node(*node.lhs, defined, signatures, in_function);
-        validate_node(*node.rhs, defined, signatures, in_function);
+        validate_node(*node.lhs, defined, signatures, in_function, in_loop);
+        validate_node(*node.rhs, defined, signatures, in_function, in_loop);
         return;
 
     case NodeKind::Block:
         for (const auto &statement : node.body)
-            validate_node(*statement, defined, signatures, in_function);
+            validate_node(*statement, defined, signatures, in_function, in_loop);
         return;
 
     case NodeKind::If: {
-        validate_node(*node.lhs, defined, signatures, in_function);
+        validate_node(*node.lhs, defined, signatures, in_function, in_loop);
         Names then_defined = defined;
-        validate_node(*node.then_branch, then_defined, signatures, in_function);
+        validate_node(*node.then_branch, then_defined, signatures, in_function, in_loop);
         if (!node.else_branch)
             return;
 
         Names else_defined = defined;
-        validate_node(*node.else_branch, else_defined, signatures, in_function);
+        validate_node(*node.else_branch, else_defined, signatures, in_function, in_loop);
         for (const auto &name : then_defined)
             if (else_defined.count(name))
                 defined.insert(name);
@@ -358,16 +366,24 @@ void validate_node(const Node &node, Names &defined,
     }
 
     case NodeKind::While: {
-        validate_node(*node.lhs, defined, signatures, in_function);
+        validate_node(*node.lhs, defined, signatures, in_function, in_loop);
         Names loop_defined = defined;
-        validate_node(*node.then_branch, loop_defined, signatures, in_function);
+        validate_node(*node.then_branch, loop_defined, signatures, in_function, true);
         return;
     }
+
+    case NodeKind::Break:
+    case NodeKind::Continue:
+        if (!in_loop)
+            semantic_error(node, node.kind == NodeKind::Break
+                ? "'break' is only valid inside a while loop"
+                : "'continue' is only valid inside a while loop");
+        return;
 
     case NodeKind::Return:
         if (!in_function)
             semantic_error(node, "'return' is only valid inside a function");
-        validate_node(*node.rhs, defined, signatures, in_function);
+        validate_node(*node.rhs, defined, signatures, in_function, in_loop);
         return;
 
     case NodeKind::Call: {
@@ -381,7 +397,7 @@ void validate_node(const Node &node, Names &defined,
                            + ", got " + std::to_string(node.args.size()) + ")");
         }
         for (const auto &argument : node.args)
-            validate_node(*argument, defined, signatures, in_function);
+            validate_node(*argument, defined, signatures, in_function, in_loop);
         return;
     }
 
@@ -406,13 +422,13 @@ void validate_program(const Node &program) {
         if (statement->kind != NodeKind::Function)
             continue;
         Names defined(statement->params.begin(), statement->params.end());
-        validate_node(*statement->then_branch, defined, signatures, true);
+        validate_node(*statement->then_branch, defined, signatures, true, false);
     }
 
     Names defined;
     for (const auto &statement : program.body) {
         if (statement->kind != NodeKind::Function)
-            validate_node(*statement, defined, signatures, false);
+            validate_node(*statement, defined, signatures, false, false);
     }
 }
 

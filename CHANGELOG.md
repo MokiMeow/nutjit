@@ -8,6 +8,9 @@ All notable changes to nutjit are documented here. The format follows
 
 ### Added
 
+- `break;` and `continue;` for the innermost while loop, with positioned
+  diagnostics and matching behavior across execution modes.
+
 - Short-circuit `&&` and `||`, plus unary `!`, in both JIT modes and the interpreter.
 
 - Direct explicit tail calls in the optimized JIT reuse the native stack for

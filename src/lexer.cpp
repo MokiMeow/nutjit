@@ -18,6 +18,8 @@ TokKind keyword_or_ident(const std::string &word) {
     if (word == "if")     return TokKind::If;
     if (word == "else")   return TokKind::Else;
     if (word == "while")  return TokKind::While;
+    if (word == "break") return TokKind::Break;
+    if (word == "continue") return TokKind::Continue;
     if (word == "fn")     return TokKind::Fn;
     if (word == "return") return TokKind::Return;
     return TokKind::Ident;

@@ -42,6 +42,8 @@ struct ReturnValue {
     int64_t value;
 };
 
+enum class LoopControl { Break, Continue };
+
 using Env = std::map<std::string, int64_t>;
 
 class Interpreter {
@@ -136,10 +138,22 @@ private:
 
         case NodeKind::While: {
             int64_t last = 0;
-            while (eval(*node.lhs, env) != 0)
-                last = eval(*node.then_branch, env);
+            while (eval(*node.lhs, env) != 0) {
+                try {
+                    last = eval(*node.then_branch, env);
+                } catch (LoopControl control) {
+                    if (control == LoopControl::Break)
+                        break;
+                }
+            }
             return last;
         }
+
+        case NodeKind::Break:
+            throw LoopControl::Break;
+
+        case NodeKind::Continue:
+            throw LoopControl::Continue;
 
         case NodeKind::Return:
             throw ReturnValue{eval(*node.rhs, env)};

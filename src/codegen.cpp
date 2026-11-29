@@ -179,6 +179,11 @@ private:
     int next_slot_ = 0;
     size_t frame_patch_ = 0;
     std::vector<size_t> return_patches_;
+    struct LoopTarget {
+        size_t condition;
+        std::vector<size_t> exit_patches;
+    };
+    std::vector<LoopTarget> loops_;
     std::vector<size_t> propagate_patches_;
     struct ErrorPatch { size_t at; RuntimeError error; size_t pos; };
     std::vector<ErrorPatch> error_patches_;
@@ -425,13 +430,29 @@ private:
             compile_node(*node.lhs);
             bs({0x48, 0x85, 0xC0});                 // test rax, rax
             const size_t to_end = emit_jump_placeholder(true);
+            loops_.push_back({loop_start, {}});
             compile_node(*node.then_branch);
             store_local(result_slot);
             emit_jump_back(loop_start);
             patch_jump_to_here(to_end);
+            for (size_t patch : loops_.back().exit_patches)
+                patch_jump_to_here(patch);
+            loops_.pop_back();
             load_local(result_slot);
             break;
         }
+
+        case NodeKind::Break:
+            if (loops_.empty())
+                throw std::runtime_error("codegen: break outside a while loop");
+            loops_.back().exit_patches.push_back(emit_jump_placeholder(false));
+            break;
+
+        case NodeKind::Continue:
+            if (loops_.empty())
+                throw std::runtime_error("codegen: continue outside a while loop");
+            emit_jump_back(loops_.back().condition);
+            break;
 
         case NodeKind::Return:
             if (optimise_ && node.rhs->kind == NodeKind::Call) {

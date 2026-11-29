@@ -190,6 +190,16 @@ else
     fail=$((fail + 1))
 fi
 
+echo "----- loop control -----"
+check "let i = 0; let sum = 0; while (i < 10) { i = i + 1; if (i < 3) { continue; } if (i > 5) { break; } sum = sum + i; } sum;" 12
+check "let i = 0; let sum = 0; while (i < 3) { i = i + 1; let j = 0; while (j < 5) { j = j + 1; if (j == 2) { continue; } if (j == 3) { break; } sum = sum + i; } if (i == 2) { continue; } sum = sum + 10; } sum;" 26
+check "let i = 0; while (i < 4) { i = i + 1; if (i == 2) { continue; } if (i == 3) { break; } 11; }" 11
+check "while (1) { break; 1 / 0; }" 0
+check "fn f() { let i = 0; while (1) { i = i + 1; if (i == 1) { continue; } return i; } } f();" 2
+check_error "break;" "'break' is only valid inside a while loop at offset 0"
+check_error "fn f() { continue; } f();" "'continue' is only valid inside a while loop at offset 9"
+check_error "while (0) { continue }"
+
 echo "----- short-circuit logic -----"
 check "1 || 0 && (1 / 0);" 1
 check "0 && (1 / 0);" 0

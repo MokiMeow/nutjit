@@ -16,6 +16,8 @@ enum class NodeKind {
     Let,      // let x = expr;
     If,       // if (cond) { .. } else { .. }
     While,    // while (cond) { .. }
+    Break,    // break;
+    Continue, // continue;
     Block,    // { stmt* }
     Call,     // f(a, b)
     Return,   // return expr;

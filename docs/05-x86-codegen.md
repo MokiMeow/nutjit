@@ -99,6 +99,14 @@ result there after an iteration, and reloads it on exit. The terminating
 condition cannot overwrite the loop value. Nested loops get distinct slots;
 explicit returns still jump directly to the function epilogue.
 
+The emitter keeps a stack of active loops. Each `continue` jumps back to the
+current loop's condition with `E9 rel32`. Each `break` records an `E9 rel32`
+patch that targets the current loop's exit. Both skip the store of the
+iteration result. The parser verifies that each statement is inside a loop
+in its own function.
+
+See the [C++ working draft's jump statements](https://eel.is/c++draft/stmt.jump).
+
 ## Short-circuit expressions
 
 `&&` and `||` evaluate the left operand and test it against zero. The emitter

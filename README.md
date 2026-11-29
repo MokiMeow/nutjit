@@ -101,6 +101,11 @@ Blocks evaluate to their last statement, or zero when empty. A `while`
 statement evaluates to its last executed body, or zero if it never runs.
 Functions without an explicit return use their body value.
 
+`break;` exits the innermost `while` loop. `continue;` starts that loop's next
+condition check. Both keep any effects already performed in the iteration.
+The loop result comes from the last iteration that reached the end of its body,
+or zero if no iteration completed.
+
 ## Why it is interesting
 
 - The complete compiler pipeline is small enough to read.
