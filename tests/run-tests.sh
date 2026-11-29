@@ -183,7 +183,7 @@ check "fn a(n) { let x = n; return b(x - 1, id(42)); } fn b(n, x) { if (n < 1) {
 check_division_error "fn a() { return b(); } fn b() { return 1 / 0; } 1 + a();" "by zero"
 check_division_error "fn a() { return b(1 / 0); } fn b(x) { return x; } a();" "by zero"
 
-# The interpreter and reference backend intentionally retain ordinary calls.
+# The unoptimized native backend retains ordinary calls.
 deep_output=$("$BIN" "fn count(n, total) { if (n < 1) { return total; } return count(n-1, total+1); } count(1000000, 0);" 2>&1)
 deep_status=$?
 if [[ $deep_status -eq 0 && "$deep_output" == 1000000 ]]; then
@@ -201,6 +201,16 @@ if [[ $implicit_status -eq 0 && "$implicit_output" == 1000000 ]]; then
     pass=$((pass + 1))
 else
     printf '  FAIL  deep native implicit tail recursion status=%s output=%s\n' "$implicit_status" "$implicit_output"
+    fail=$((fail + 1))
+fi
+
+deep_interp=$(timeout 10s "$BIN" --interp --budget 18001 "fn a(n) { if (n == 0) { return 17; } b(n-1); } fn b(n) { while (1) { return a(n-1); } } a(12000);" 2>&1)
+deep_interp_status=$?
+if [[ $deep_interp_status -eq 0 && "$deep_interp" == 17 ]]; then
+    echo "  ok    interpreted mutual tail calls reuse the frame"
+    pass=$((pass + 1))
+else
+    printf '  FAIL  deep interpreted tail recursion status=%s output=%s\n' "$deep_interp_status" "$deep_interp"
     fail=$((fail + 1))
 fi
 

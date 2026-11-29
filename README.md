@@ -128,7 +128,9 @@ or zero if no iteration completed.
   spills are tracked so every generated `call` is correctly 16-byte aligned.
 - JIT pages obey W^X: writable while filled, read/execute while called.
 - A tree-walking interpreter provides an independent oracle. Behavioral tests compare
-  the interpreter and both JIT modes.
+  the interpreter and both JIT modes. The interpreter reuses its function frame
+  for explicit and implicit tail calls, so it can check deep recursion with
+  `--interp` and the same optional execution budget.
 - Byte-exact golden tests also lock down important instruction encodings and
   call-alignment sequences.
 

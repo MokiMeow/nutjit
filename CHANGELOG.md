@@ -8,6 +8,9 @@ All notable changes to nutjit are documented here. The format follows
 
 ### Added
 
+- Reuse interpreter frames for explicit and implicit tail calls, including
+  mutual recursion and returns from inside loops.
+
 - Optimize direct calls in implicit tail positions across final blocks and
   conditionals.
 
