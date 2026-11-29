@@ -192,6 +192,8 @@ It also checks instruction encodings and executable-memory API boundaries.
 objdump -D -b binary -m i386:x86-64 /tmp/nutjit-code.bin
 ```
 
+[Compare optimized and baseline division](docs/08-optimisation.md#inspect-constant-division).
+
 ## Requirements
 
 Linux or WSL2 on x86-64 with `g++` (C++17) and `make`. The JIT deliberately

@@ -46,6 +46,22 @@ common `push`/`pop` pair and has a safe spill path.
 tests independently require both JIT modes and the interpreter to agree.
 Use `--no-opt` to inspect or run the naive backend outside the benchmark.
 
+### Inspect constant division
+
+```bash
+make all
+program='let x = -9; let y = (x = x + 2) / -4; x * 10 + y;'
+./build/nutjit --dump "$program"
+./build/nutjit --no-opt --dump "$program"
+./build/nutjit --interp "$program"
+```
+
+All three commands print `-69` because `x` becomes `-7` and `y` is `1`. Use the
+[disassembly command](09-testing-and-debugging.md#disassemble-generated-code)
+with this program to see the optimized `sar`, `shr`, and `neg` sequence and the
+baseline guarded `idiv`. `make test` checks the emitted bytes and signed
+boundary cases. [Test contract](09-testing-and-debugging.md#test-contract)
+
 ## Tail calls
 
 The optimized emitter turns an explicit `return function(args);` into a
