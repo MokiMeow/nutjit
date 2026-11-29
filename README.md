@@ -108,6 +108,20 @@ one unit before each while condition and each function entry, including tail
 calls. Both JIT modes and `--interp` use the same rule. In the REPL the budget
 applies to the full replay of each input. Failed input is discarded.
 
+The optimized JIT and interpreter both return `1` for this mutual recursion.
+The 12,001-unit budget covers every entry, including the initial call and
+the base case. With `--budget 12000` the same program stops at the last
+function entry.
+
+```sh
+make all
+program='fn even(n) { if (n == 0) { 1; } else { odd(n-1); } }
+fn odd(n) { if (n == 0) { 0; } else { even(n-1); } }
+even(12000);'
+./build/nutjit --budget 12001 "$program"
+./build/nutjit --interp --budget 12001 "$program"
+```
+
 Blocks evaluate to their last statement, or zero when empty. A `while`
 statement evaluates to its last executed body, or zero if it never runs.
 Functions without an explicit return use their body value.
