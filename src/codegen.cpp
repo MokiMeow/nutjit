@@ -556,7 +556,7 @@ private:
             patch_jump_to_here(short_circuit);
             return;
         }
-        if (emit_binary_immediate(node, materialize))
+        if (emit_power_of_two_division(node) || emit_binary_immediate(node, materialize))
             return;
         if (optimise_ && node.op != BinOp::Div
                 && !contains_call(*node.rhs) && !free_scratch_.empty()) {
@@ -621,6 +621,36 @@ private:
         const uint8_t opcode = static_cast<uint8_t>(0x90 | comparison_condition(op));
         bs({0x0F, opcode, 0xC0});                    // setcc al
         bs({0x48, 0x0F, 0xB6, 0xC0});               // movzx rax, al
+    }
+
+    bool emit_power_of_two_division(const Node &node) {
+        if (!optimise_ || node.op != BinOp::Div || node.rhs->kind != NodeKind::Number)
+            return false;
+
+        const int64_t divisor = node.rhs->value;
+        const uint64_t bits = static_cast<uint64_t>(divisor);
+        const uint64_t magnitude = divisor < 0 ? uint64_t{0} - bits : bits;
+        // The dynamic path handles zero and the INT64_MIN / -1 diagnostic.
+        if (magnitude == 0 || (magnitude & (magnitude - 1)) != 0 || divisor == -1)
+            return false;
+
+        compile_node(*node.lhs);
+        if (divisor == 1)
+            return true;
+
+        unsigned shift = 0;
+        for (uint64_t power = magnitude; power > 1; power >>= 1)
+            ++shift;
+        // Add a bias of 2^shift - 1 only for negative dividends, preserving
+        // division's round-toward-zero semantics with an arithmetic shift.
+        bs({0x48, 0x89, 0xC2});                      // mov rdx, rax
+        bs({0x48, 0xC1, 0xFA, 63});                  // sar rdx, 63
+        bs({0x48, 0xC1, 0xEA}); imm8(64 - shift);    // shr rdx, 64 - shift
+        bs({0x48, 0x01, 0xD0});                      // add rax, rdx
+        bs({0x48, 0xC1, 0xF8}); imm8(shift);         // sar rax, shift
+        if (divisor < 0)
+            bs({0x48, 0xF7, 0xD8});                  // neg rax
+        return true;
     }
 
     bool emit_binary_immediate(const Node &node, bool materialize) {

@@ -288,6 +288,31 @@ void test_generated_expressions() {
               << ExpressionGenerator::seed << " (interpreter vs both JIT modes)\n";
 }
 
+void test_power_of_two_division() {
+    constexpr int64_t min = std::numeric_limits<int64_t>::min();
+    constexpr int64_t max = std::numeric_limits<int64_t>::max();
+    std::vector<int64_t> divisors = {1, min};
+    for (unsigned shift = 1; shift < 63; ++shift) {
+        const int64_t positive = int64_t{1} << shift;
+        divisors.push_back(positive);
+        divisors.push_back(-positive);
+    }
+    auto literal = [](int64_t value) {
+        return value == min ? std::string("(-9223372036854775807-1)")
+                            : std::to_string(value);
+    };
+    for (int64_t divisor : divisors) {
+        for (int64_t dividend : {min, min + 1, int64_t{-17}, int64_t{-1},
+                                int64_t{0}, int64_t{1}, int64_t{17}, max}) {
+            const std::string division = literal(dividend) + " / " + literal(divisor);
+            const auto program = compile("let dividend = " + literal(dividend)
+                                         + "; dividend / " + literal(divisor) + ";", true);
+            check(JitBuffer(program.code).run(program.entry_offset) == dividend / divisor,
+                  "signed constant division " + division);
+        }
+    }
+}
+
 } // namespace
 
 int main() {
@@ -299,6 +324,7 @@ int main() {
         test_budget(false);
         test_budget(true);
         test_generated_expressions();
+        test_power_of_two_division();
     } catch (const std::exception &error) {
         check(false, "unexpected exception: " + std::string(error.what()));
     }

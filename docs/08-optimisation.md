@@ -34,6 +34,10 @@ common `push`/`pop` pair and has a safe spill path.
 - Signed 8-bit right operands use compact immediate forms for arithmetic and
   comparisons.
 - Comparisons normalize results with `setcc` and `movzx`.
+- Division by a constant power of two uses shifts and a bias for negative
+  inputs to preserve rounding toward zero. Negative divisors negate the
+  quotient. Divisors of zero or minus one keep the runtime checks and
+  source offsets. [LLVM signed division expansion](https://llvm.org/doxygen/ExpandIRInsts_8cpp_source.html)
 - If a comparison feeds an `if` or `while` directly, the emitter branches
   on the signed comparison flags. A false `if` without an else still returns
   zero. [Intel instruction reference](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html)

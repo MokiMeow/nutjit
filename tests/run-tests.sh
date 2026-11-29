@@ -168,6 +168,8 @@ check "while (0) { 1 / 0; }" 0
 check "fn bad() { 1 / 0; } 42;" 42
 check "fn bad() { (-9223372036854775807 - 1) / -1; } 42;" 42
 check "(-9223372036854775807 - 1) / 1;" -9223372036854775808
+check "let x = -9; let y = (x = x + 2) / -4; x * 10 + y;" -69
+check "fn signed_quarter(x) { x / 4; } fn caller() { 10 + signed_quarter(-7); } caller();" 9
 check "(-9223372036854775807 - 1) / 2;" -4611686018427387904
 check "-7 / 2;" -3
 check "7 / -2;" -3
