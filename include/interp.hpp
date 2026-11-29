@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <optional>
 
 #include "ast.hpp"
 
@@ -13,4 +14,5 @@
  *   2. It is the **baseline** the JIT is benchmarked against, which is what
  *      turns "the JIT is faster" from a claim into a measurement.
  */
-int64_t interpret(const Node &program);
+int64_t interpret(const Node &program,
+                  std::optional<uint64_t> budget = std::nullopt);

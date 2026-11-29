@@ -64,6 +64,8 @@ int64_t JitBuffer::run(size_t entry_offset) const {
         throw std::runtime_error("division by zero at offset " + std::to_string(result.value));
     case RuntimeError::DivisionOverflow:
         throw std::runtime_error("division overflow at offset " + std::to_string(result.value));
+    case RuntimeError::BudgetExhausted:
+        throw std::runtime_error("execution budget exhausted at offset " + std::to_string(result.value));
     }
     throw std::runtime_error("jit: unknown runtime error");
 }

@@ -48,7 +48,8 @@ using Env = std::map<std::string, int64_t>;
 
 class Interpreter {
 public:
-    explicit Interpreter(const Node &program) {
+    Interpreter(const Node &program, std::optional<uint64_t> budget)
+        : budget_(budget) {
         for (const auto &stmt : program.body)
             if (stmt->kind == NodeKind::Function)
                 functions_[stmt->name] = stmt.get();
@@ -66,6 +67,15 @@ public:
 private:
     std::map<std::string, const Node *> functions_;
     int depth_ = 0;
+    std::optional<uint64_t> budget_;
+
+    void consume_budget(size_t pos) {
+        if (!budget_)
+            return;
+        if (*budget_ == 0)
+            throw std::runtime_error("execution budget exhausted at offset " + std::to_string(pos));
+        --*budget_;
+    }
 
     int64_t eval(const Node &node, Env &env) {
         switch (node.kind) {
@@ -138,7 +148,10 @@ private:
 
         case NodeKind::While: {
             int64_t last = 0;
-            while (eval(*node.lhs, env) != 0) {
+            for (;;) {
+                consume_budget(node.pos);
+                if (eval(*node.lhs, env) == 0)
+                    break;
                 try {
                     last = eval(*node.then_branch, env);
                 } catch (LoopControl control) {
@@ -171,6 +184,7 @@ private:
             values.reserve(node.args.size());
             for (const auto &arg : node.args)
                 values.push_back(eval(*arg, env));
+            consume_budget(fn.pos);
 
             if (++depth_ > 10000) {
                 depth_--;
@@ -202,7 +216,7 @@ private:
 
 } // namespace
 
-int64_t interpret(const Node &program) {
-    Interpreter interpreter(program);
+int64_t interpret(const Node &program, std::optional<uint64_t> budget) {
+    Interpreter interpreter(program, budget);
     return interpreter.run(program);
 }

@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "ast.hpp"
@@ -22,4 +23,5 @@ struct CompiledProgram {
 /* `optimise` enables constant folding and the peephole pass (milestone 5).
  * Both back ends must agree with the interpreter either way — that equality is
  * what the differential tests check. */
-CompiledProgram codegen(const Node &program, bool optimise = true);
+CompiledProgram codegen(const Node &program, bool optimise = true,
+                        std::optional<uint64_t> budget = std::nullopt);

@@ -230,6 +230,50 @@ check_error "if (0) { let x = 1; } x;"
 check_error "while (0) { let x = 1; } x;"
 check_error "9223372036854775808;"
 
+echo "----- execution budgets -----"
+check_budget() {
+    local budget="$1" src="$2" want_status="$3" want="$4" mode output status bad=0
+    local -a flags
+    for mode in jit no-opt interp; do
+        flags=()
+        [[ "$mode" == no-opt ]] && flags=(--no-opt)
+        [[ "$mode" == interp ]] && flags=(--interp)
+        output=$(timeout 10s "$BIN" "${flags[@]}" --budget "$budget" "$src" 2>&1)
+        status=$?
+        if [[ $status -ne $want_status || "$output" != "$want" ]]; then
+            printf '  FAIL  budget=%s [%s] status=%s output=%s want=%s\n' \
+                "$budget" "$mode" "$status" "$output" "$want"
+            bad=1
+        fi
+    done
+    if [[ $bad -eq 0 ]]; then
+        printf '  ok    budget=%s %s\n' "$budget" "$want"
+        pass=$((pass + 1))
+    else
+        fail=$((fail + 1))
+    fi
+}
+check_budget 0 "1 + 2;" 0 3
+check_budget 18446744073709551615 "while (0) {}" 0 0
+check_budget 4 "let i = 0; while (i < 3) { i = i + 1; } i;" 0 3
+check_budget 3 "let i = 0; while (i < 3) { i = i + 1; } i;" 1 "nutjit: execution budget exhausted at offset 11"
+check_budget 1 "while (1) { break; }" 0 0
+check_budget 20 "while (1) { continue; }" 1 "nutjit: execution budget exhausted at offset 0"
+check_budget 4 "fn f(n) { if (n == 0) { return 42; } return f(n-1); } f(3);" 0 42
+check_budget 3 "fn f(n) { if (n == 0) { return 42; } return f(n-1); } f(3);" 1 "nutjit: execution budget exhausted at offset 0"
+check_budget 1 "fn f() { 9; } let n = 0; while (n < 1) { n = f(); } n;" 1 "nutjit: execution budget exhausted at offset 0"
+
+budget_repl=$(printf 'while (1) { continue; }\n40 + 2;\n' | timeout 10s "$BIN" --repl --budget 3)
+budget_repl_status=$?
+budget_repl_values=$(printf '%s\n' "$budget_repl" | sed -n 's/^nutjit> //p')
+if [[ $budget_repl_status -eq 0 && "$budget_repl_values" == $'error: execution budget exhausted at offset 0\n42' ]]; then
+    echo "  ok    REPL recovers after exhausting execution budget"
+    pass=$((pass + 1))
+else
+    printf '  FAIL  execution budget REPL recovery\n%s\n' "$budget_repl"
+    fail=$((fail + 1))
+fi
+
 echo "----- repl persistence -----"
 repl_output=$(printf 'let x = 7;\nx;\nfn twice(n) { return n * 2; }\ntwice(x);\n' \
               | "$BIN" --repl)

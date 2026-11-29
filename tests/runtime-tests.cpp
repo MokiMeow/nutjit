@@ -79,6 +79,23 @@ void check_fault(const JitBuffer &buffer, size_t entry_offset,
     }
 }
 
+void test_budget(bool optimise) {
+    const std::string source =
+        "fn id(x) { x; } let i = 0; while (i < 3) { i = id(i+1); } i;";
+    const auto ast = parse(tokenize(source));
+    const auto good = codegen(*ast, optimise, 7);
+    const JitBuffer good_buffer(good.code);
+    const auto short_run = codegen(*ast, optimise, 6);
+    const JitBuffer short_buffer(short_run.code);
+    const std::string exhausted =
+        "execution budget exhausted at offset " + std::to_string(source.find("while"));
+    for (int i = 0; i < 20; i++) {
+        check(good_buffer.run(good.entry_offset) == 3,
+              "fresh budget on repeated execution in one mapping");
+        check_fault(short_buffer, short_run.entry_offset, exhausted);
+    }
+}
+
 void test_mode(bool optimise) {
     const CompiledProgram good = compile(
         "fn f(n) { if (n < 2) { return n; } return f(n-1)+f(n-2); } f(10);",
@@ -279,6 +296,8 @@ int main() {
                        "empty machine code");
         test_mode(false);
         test_mode(true);
+        test_budget(false);
+        test_budget(true);
         test_generated_expressions();
     } catch (const std::exception &error) {
         check(false, "unexpected exception: " + std::string(error.what()));

@@ -9,10 +9,12 @@
  */
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cstdio>
 #include <fstream>
 #include <iostream>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -36,20 +38,21 @@ void dump_code(const CompiledProgram &program) {
                      (i + 1) % 16 == 0 || i + 1 == program.code.size() ? "\n" : " ");
 }
 
-int64_t jit_run(const std::string &source, bool dump, bool optimise = true) {
+int64_t jit_run(const std::string &source, bool dump, bool optimise,
+                std::optional<uint64_t> budget) {
     const auto tokens = tokenize(source);
     const NodePtr ast = parse(tokens);
-    const CompiledProgram program = codegen(*ast, optimise);
+    const CompiledProgram program = codegen(*ast, optimise, budget);
     if (dump)
         dump_code(program);
     const JitBuffer buffer(program.code);
     return buffer.run(program.entry_offset);
 }
 
-int64_t interp_run(const std::string &source) {
+int64_t interp_run(const std::string &source, std::optional<uint64_t> budget) {
     const auto tokens = tokenize(source);
     const NodePtr ast = parse(tokens);
-    return interpret(*ast);
+    return interpret(*ast, budget);
 }
 
 double seconds_since(Clock::time_point start) {
@@ -154,7 +157,7 @@ int benchmark() {
     return 0;
 }
 
-int repl() {
+int repl(bool optimise, std::optional<uint64_t> budget) {
     std::printf("nutjit REPL — expressions and definitions are compiled to machine code.\n");
     std::printf("Successful inputs persist across lines. Ctrl-D to exit.\n\n");
 
@@ -179,7 +182,7 @@ int repl() {
         const std::string program = accumulated + line + "\n";
 
         try {
-            const int64_t result = jit_run(program, false);
+            const int64_t result = jit_run(program, false, optimise, budget);
             accumulated = program;
             if (is_definition) {
                 std::printf("defined\n");
@@ -207,6 +210,8 @@ std::string read_file(const std::string &path) {
 
 int main(int argc, char **argv) {
     bool dump = false, use_interp = false, optimise = true;
+    bool interactive = false, bench = false;
+    std::optional<uint64_t> budget;
     std::string source;
 
     for (int i = 1; i < argc; i++) {
@@ -214,8 +219,23 @@ int main(int argc, char **argv) {
         if (arg == "--dump")        dump = true;
         else if (arg == "--interp") use_interp = true;
         else if (arg == "--no-opt") optimise = false;
-        else if (arg == "--bench")  return benchmark();
-        else if (arg == "--repl")   return repl();
+        else if (arg == "--bench")  bench = true;
+        else if (arg == "--repl")   interactive = true;
+        else if (arg == "--budget") {
+            if (++i >= argc) {
+                std::fprintf(stderr, "nutjit: --budget requires a nonnegative integer\n");
+                return 2;
+            }
+            const std::string value = argv[i];
+            uint64_t parsed = 0;
+            const auto end = value.data() + value.size();
+            const auto result = std::from_chars(value.data(), end, parsed);
+            if (result.ec != std::errc{} || result.ptr != end) {
+                std::fprintf(stderr, "nutjit: --budget requires a nonnegative integer\n");
+                return 2;
+            }
+            budget = parsed;
+        }
         else if (arg == "--file") {
             if (++i >= argc) { std::fprintf(stderr, "--file needs a path\n"); return 2; }
             try { source = read_file(argv[i]); }
@@ -224,15 +244,27 @@ int main(int argc, char **argv) {
         else source = arg;
     }
 
+    if (bench) {
+        if (budget || interactive) {
+            std::fprintf(stderr, "nutjit: --bench requires an unmetered run\n");
+            return 2;
+        }
+        return benchmark();
+    }
+    if (interactive)
+        return repl(optimise, budget);
+
     if (source.empty() && !std::getline(std::cin, source)) {
         std::fprintf(stderr,
-                     "usage: nutjit [--dump] [--interp] [--no-opt] \"<program>\"\n"
-                     "       nutjit --file <path> | --repl | --bench\n");
+                     "usage: nutjit [--dump] [--interp] [--no-opt] [--budget N] \"<program>\"\n"
+                     "       nutjit [--budget N] --file <path> | --repl\n"
+                     "       nutjit --bench\n");
         return 2;
     }
 
     try {
-        const int64_t result = use_interp ? interp_run(source) : jit_run(source, dump, optimise);
+        const int64_t result = use_interp ? interp_run(source, budget)
+                                          : jit_run(source, dump, optimise, budget);
         std::printf("%lld\n", (long long)result);
         return 0;
     } catch (const std::exception &error) {

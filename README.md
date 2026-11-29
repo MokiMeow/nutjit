@@ -97,6 +97,17 @@ safe_ratio(12, 0) || safe_ratio(12, 2);
 
 This program returns 1. The first call skips division by zero.
 
+### Execution budget
+
+```sh
+./build/nutjit --budget 1000 'while (1) { continue; }'
+```
+
+The command exits with a source-positioned budget error. A budget spends
+one unit before each while condition and each function entry, including tail
+calls. Both JIT modes and `--interp` use the same rule. In the REPL the budget
+applies to the full replay of each input. Failed input is discarded.
+
 Blocks evaluate to their last statement, or zero when empty. A `while`
 statement evaluates to its last executed body, or zero if it never runs.
 Functions without an explicit return use their body value.
@@ -177,7 +188,8 @@ claims cover the documented recursive integer workload, not general compiler
 performance.
 
 This is not a sandbox for untrusted code. W^X prevents writes to executable
-pages, but does not bound parser depth, recursion, runtime or memory use.
+pages. The optional budget limits loop and call checks. External limits
+still govern compilation, stack depth, time and memory.
 Use process isolation and external resource limits for untrusted inputs.
 Division by zero and signed division overflow are diagnosed with a source byte
 offset, without terminating the REPL. Other resource exhaustion remains outside

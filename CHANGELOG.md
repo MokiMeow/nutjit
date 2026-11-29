@@ -8,6 +8,9 @@ All notable changes to nutjit are documented here. The format follows
 
 ### Added
 
+- Optional execution budgets for while conditions and function entries, with a
+  recoverable diagnostic across both JIT modes, the interpreter and the REPL.
+
 - `break;` and `continue;` for the innermost while loop, with positioned
   diagnostics and matching behavior across execution modes.
 

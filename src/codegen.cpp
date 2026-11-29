@@ -136,7 +136,8 @@ constexpr uint8_t ARG_REGS[6] = {7, 6, 2, 1, 8, 9}; // rdi rsi rdx rcx r8 r9
 
 class Compiler {
 public:
-    explicit Compiler(bool optimise) : optimise_(optimise) {}
+    Compiler(bool optimise, std::optional<uint64_t> budget)
+        : optimise_(optimise), budget_(budget) {}
 
     CompiledProgram compile(const Node &program) {
         // Collect functions first so calls can be resolved to any of them.
@@ -149,7 +150,7 @@ public:
                 compile_function(*stmt);
 
         // The top-level statements become an implicit entry function.
-        const size_t entry = code_.size();
+        size_t entry = code_.size();
         Node main_fn;
         main_fn.kind = NodeKind::Function;
         main_fn.name = "@entry";
@@ -160,6 +161,17 @@ public:
         main_fn.then_branch = std::move(block);
         compile_function(main_fn);
 
+        if (budget_) {
+            // Save the host's callee-saved register and enter the generated
+            // program with an aligned stack. Internal functions share R12.
+            entry = code_.size();
+            bs({0x41, 0x54});                       // push r12
+            bs({0x49, 0xBC});                       // mov r12, imm64
+            imm64(*budget_);
+            b(0xE8);                                // call rel32
+            record_call_target(main_fn);
+            bs({0x41, 0x5C, 0xC3});                 // pop r12; ret
+        }
         patch_calls();
         if (optimise_)
             peephole_report_();
@@ -169,6 +181,7 @@ public:
 private:
     std::vector<uint8_t> code_;
     bool optimise_;
+    std::optional<uint64_t> budget_;
 
     std::map<std::string, size_t> function_offsets_;
     std::set<std::string> declared_;
@@ -198,8 +211,7 @@ private:
         auto u = static_cast<uint32_t>(v);
         for (int i = 0; i < 4; i++) b(static_cast<uint8_t>((u >> (i * 8)) & 0xFF));
     }
-    void imm64(int64_t v) {
-        auto u = static_cast<uint64_t>(v);
+    void imm64(uint64_t u) {
         for (int i = 0; i < 8; i++) b(static_cast<uint8_t>((u >> (i * 8)) & 0xFF));
     }
     void imm8(int64_t v) {
@@ -309,6 +321,8 @@ private:
         bs({0x48, 0x81, 0xEC});           // sub rsp, imm32
         frame_patch_ = code_.size();
         imm32(0);                         // patched once the slot count is known
+        if (fn.name != "@entry")
+            consume_budget(fn.pos);
 
         // Spill incoming parameters into locals so the rest of codegen treats
         // them exactly like any other variable.
@@ -370,6 +384,15 @@ private:
 
     void peephole_report_() {}
 
+    void consume_budget(size_t pos) {
+        if (!budget_)
+            return;
+        bs({0x4D, 0x85, 0xE4});                    // test r12, r12
+        error_patches_.push_back({emit_jump_placeholder(true),
+                                  RuntimeError::BudgetExhausted, pos});
+        bs({0x49, 0xFF, 0xCC});                    // dec r12
+    }
+
     // ---- statements and expressions ----
     void compile_node(const Node &node) {
         switch (node.kind) {
@@ -427,6 +450,7 @@ private:
             mov_rax_imm(0);
             store_local(result_slot);
             const size_t loop_start = code_.size();
+            consume_budget(node.pos);
             compile_node(*node.lhs);
             bs({0x48, 0x85, 0xC0});                 // test rax, rax
             const size_t to_end = emit_jump_placeholder(true);
@@ -671,7 +695,8 @@ private:
 
 } // namespace
 
-CompiledProgram codegen(const Node &program, bool optimise) {
+CompiledProgram codegen(const Node &program, bool optimise,
+                        std::optional<uint64_t> budget) {
     if (optimise) {
         // fold() mutates, so work on a copy of the tree the caller owns.
         Node copy;
@@ -695,9 +720,9 @@ CompiledProgram codegen(const Node &program, bool optimise) {
         }
         for (auto &stmt : copy.body)
             fold(*stmt);
-        Compiler compiler(true);
+        Compiler compiler(true, budget);
         return compiler.compile(copy);
     }
-    Compiler compiler(false);
+    Compiler compiler(false, budget);
     return compiler.compile(program);
 }

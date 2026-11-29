@@ -107,6 +107,18 @@ in its own function.
 
 See the [C++ working draft's jump statements](https://eel.is/c++draft/stmt.jump).
 
+## Loop and call budget
+
+The optional budget wraps the program entry in a stub that saves the host's
+R12 and loads the counter. Internal generated functions share R12, including
+across tail jumps. A budget check tests for zero before decrementing the
+counter, then reuses the runtime error path with the source offset. The stub
+restores the host register before returning either the result or the error.
+The default entry omits the stub and all counter instructions.
+
+[Wasmtime fuel](https://docs.wasmtime.dev/api/wasmtime/struct.Config.html#method.consume_fuel)
+uses a similar optional count, with a different unit of work.
+
 ## Short-circuit expressions
 
 `&&` and `||` evaluate the left operand and test it against zero. The emitter
