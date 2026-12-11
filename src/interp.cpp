@@ -164,11 +164,12 @@ private:
             case BinOp::Sub: return wrap_sub(a, b);
             case BinOp::Mul: return wrap_mul(a, b);
             case BinOp::Div:
+            case BinOp::Rem:
                 if (b == 0)
                     throw std::runtime_error("division by zero at offset " + std::to_string(node.pos));
                 if (a == std::numeric_limits<int64_t>::min() && b == -1)
                     throw std::runtime_error("division overflow at offset " + std::to_string(node.pos));
-                return a / b;
+                return node.op == BinOp::Rem ? a % b : a / b;
             case BinOp::Lt: return a <  b;
             case BinOp::Gt: return a >  b;
             case BinOp::Le: return a <= b;

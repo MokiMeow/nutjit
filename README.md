@@ -83,7 +83,15 @@ recursion. The validator rejects unknown names, duplicate functions or
 parameters, wrong call arity, top-level `return`, and variables that are not
 definitely declared on every control-flow path. Addition, subtraction and
 multiplication wrap modulo 2^64. Division truncates toward zero and reports
-zero divisors or the unrepresentable `INT64_MIN / -1` quotient.
+zero divisors or the unrepresentable `INT64_MIN / -1` quotient. Remainder
+(`%`) has the same precedence and error checks as division. A nonzero
+remainder takes the sign of the dividend, so `-7 % 3` is `-1`.
+
+Use Euclid's algorithm to find the greatest common divisor of two numbers.
+
+```sh
+./build/nutjit 'fn gcd(a,b) { return b ? gcd(b, a % b) : a; } gcd(1071,462);'  # 21
+```
 
 `!` tests for zero, `&&` evaluates its right operand only when the left
 is nonzero, and `||` evaluates its right operand only when the left is zero.

@@ -17,7 +17,7 @@
  *   logic_and  := comparison ('&&' comparison)*
  *   comparison := sum (('<'|'>'|'<='|'>='|'=='|'!=') sum)*
  *   sum        := term (('+'|'-') term)*
- *   term       := factor (('*'|'/') factor)*
+ *   term       := factor (('*'|'/'|'%') factor)*
  *   factor     := NUMBER | IDENT | IDENT '(' args ')' | '(' expr ')' | ('-'|'!') factor
  *
  * Precedence falls out of the nesting; left associativity falls out of the
@@ -265,11 +265,11 @@ private:
             if (peek().kind == TokKind::Star) {
                 const size_t pos = advance().pos;
                 node = Node::binary(BinOp::Mul, std::move(node), parse_factor(), pos);
-            } else if (peek().kind == TokKind::Slash) {
-                const size_t pos = advance().pos;
-                node = Node::binary(BinOp::Div, std::move(node), parse_factor(), pos);
-            }
-            else
+            } else if (peek().kind == TokKind::Slash || peek().kind == TokKind::Percent) {
+                const Token &token = advance();
+                const BinOp op = token.kind == TokKind::Slash ? BinOp::Div : BinOp::Rem;
+                node = Node::binary(op, std::move(node), parse_factor(), token.pos);
+            } else
                 return node;
         }
     }

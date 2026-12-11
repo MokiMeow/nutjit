@@ -16,7 +16,7 @@ One function implements each precedence level:
 ```
 comparison := sum (('<' | '>' | '<=' | '>=' | '==' | '!=') sum)*
 sum        := product (('+' | '-') product)*
-product    := unary (('*' | '/') unary)*
+product    := unary (('*' | '/' | '%') unary)*
 unary      := '-' unary | primary
 primary    := NUMBER | IDENT | call | '(' comparison ')'
 ```

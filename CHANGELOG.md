@@ -7,6 +7,8 @@ All notable changes to nutjit are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Compute signed remainders with `%` in the interpreter and both JIT modes.
+
 - Choose values lazily with `condition ? yes : no`.
 
 - Reuse signed comparison flags for native `if` and `while` branches.

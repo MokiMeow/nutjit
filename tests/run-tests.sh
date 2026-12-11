@@ -158,6 +158,22 @@ check "fn digits(a,b,c) { a*100+b*10+c; } let x = 0; digits(x=x+1,x=x+1,x=x+1);"
 check "fn pair(a,b) { a*10+b; } let x = 0; pair(x=x+1,pair(x=x+1,x=x+1));" 33
 check "fn sum(a,b,c,d,e,f) { a+b+c+d+e+f; } let x = 0; sum(x=x+1,x=x+1,x=x+1,x=x+1,x=x+1,x=x+1);" 21
 
+echo "----- signed remainder -----"
+check "17 % 5;" 2
+check "-17 % 5;" -2
+check "17 % -5;" 2
+check "-17 % -5;" -2
+check "2 + 21 % 4 * 3;" 5
+check "42 / 3 % 5;" 4
+check "let n = -17; n % -8;" -1
+check "let x = 2; (x = 9) % 1; x;" 9
+check "let x = 1; (x = 7) % (x = x - 3);" 3
+check "let d = 5; 13 + (-17 % d);" 11
+check "fn gcd(a,b) { return b ? gcd(b, a % b) : a; } gcd(1071,462);" 21
+check "1 ? 42 : 1 % 0;" 42
+check_error "1 % 0;" "division by zero at offset 2"
+check_error "(-9223372036854775807 - 1) % -1;" "division overflow at offset 27"
+check_error "2 % ;"
 echo "----- division faults and untaken paths -----"
 check_division_error "1 / 0;" "by zero"
 check_division_error "let divisor = 0; 123 / divisor;" "by zero"

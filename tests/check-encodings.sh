@@ -72,6 +72,8 @@ expect_contains signed-flags-branch \
     "4883f8040f8d"
 expect_contains division-zero-check "let x = 7; let d = 2; x / d;" "4885c90f84"
 expect_contains division-overflow-check "let x = 7; x / -1;" "4883f9ff0f85"
+expect_contains signed-remainder "let x = -17; x % 5;" "489948f7f94889d0"
+expect_contains masked-remainder "let x = -17; x % 8;" "4825070000004829d0"
 expect_contains signed-division "let x = 7; x / 3;" "489948f7f9"
 expect_contains signed-power-of-two-division "let x = -7; x / -4;" \
     "4889c248c1fa3f48c1ea3e4801d048c1f80248f7d8"

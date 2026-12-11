@@ -111,10 +111,11 @@ void fold(Node &node) {
     case BinOp::Sub: result = wrap_sub(a, b); break;
     case BinOp::Mul: result = wrap_mul(a, b); break;
     case BinOp::Div:
+    case BinOp::Rem:
         if (b == 0
                 || (a == std::numeric_limits<int64_t>::min() && b == -1))
             return;                        // preserve checked runtime errors
-        result = a / b; break;
+        result = node.op == BinOp::Rem ? a % b : a / b; break;
     case BinOp::Lt: result = a <  b; break;
     case BinOp::Gt: result = a >  b; break;
     case BinOp::Le: result = a <= b; break;
@@ -558,7 +559,7 @@ private:
         }
         if (emit_power_of_two_division(node) || emit_binary_immediate(node, materialize))
             return;
-        if (optimise_ && node.op != BinOp::Div
+        if (optimise_ && node.op != BinOp::Div && node.op != BinOp::Rem
                 && !contains_call(*node.rhs) && !free_scratch_.empty()) {
             compile_binary_register(node, materialize);
             return;
@@ -577,7 +578,8 @@ private:
         case BinOp::Add: bs({0x48, 0x01, 0xC8}); break;
         case BinOp::Sub: bs({0x48, 0x29, 0xC8}); break;
         case BinOp::Mul: bs({0x48, 0x0F, 0xAF, 0xC1}); break;
-        case BinOp::Div: {
+        case BinOp::Div:
+        case BinOp::Rem: {
             // IDIV raises #DE both for a zero divisor and an unrepresentable
             // quotient. Guard both cases before executing native division.
             bs({0x48, 0x85, 0xC9});                 // test rcx, rcx
@@ -593,6 +595,8 @@ private:
             patch_jump_to_here(safe_divisor);
             bs({0x48, 0x99});                       // cqo — idiv needs RDX:RAX
             bs({0x48, 0xF7, 0xF9});                 // idiv rcx
+            if (op == BinOp::Rem)
+                bs({0x48, 0x89, 0xD0});             // mov rax, rdx (89 /r)
             break;
         }
         default: {
@@ -624,7 +628,8 @@ private:
     }
 
     bool emit_power_of_two_division(const Node &node) {
-        if (!optimise_ || node.op != BinOp::Div || node.rhs->kind != NodeKind::Number)
+        if (!optimise_ || (node.op != BinOp::Div && node.op != BinOp::Rem)
+                || node.rhs->kind != NodeKind::Number)
             return false;
 
         const int64_t divisor = node.rhs->value;
@@ -635,8 +640,11 @@ private:
             return false;
 
         compile_node(*node.lhs);
-        if (divisor == 1)
+        if (divisor == 1) {
+            if (node.op == BinOp::Rem)
+                bs({0x31, 0xC0});                    // xor eax, eax after lhs side effects
             return true;
+        }
 
         unsigned shift = 0;
         for (uint64_t power = magnitude; power > 1; power >>= 1)
@@ -647,6 +655,19 @@ private:
         bs({0x48, 0xC1, 0xFA, 63});                  // sar rdx, 63
         bs({0x48, 0xC1, 0xEA}); imm8(64 - shift);    // shr rdx, 64 - shift
         bs({0x48, 0x01, 0xD0});                      // add rax, rdx
+        if (node.op == BinOp::Rem) {
+            // Keep the low bits of the biased dividend, then undo the bias.
+            // The divisor's sign has no effect on a truncating remainder.
+            if (shift <= 31) {
+                bs({0x48, 0x25});                   // and rax, sign-extended imm32
+                imm32(static_cast<int32_t>(magnitude - 1));
+            } else {
+                bs({0x48, 0xC1, 0xE0}); imm8(64 - shift); // shl rax, imm8
+                bs({0x48, 0xC1, 0xE8}); imm8(64 - shift); // shr rax, imm8
+            }
+            bs({0x48, 0x29, 0xD0});                 // sub rax, rdx (29 /r)
+            return true;
+        }
         bs({0x48, 0xC1, 0xF8}); imm8(shift);         // sar rax, shift
         if (divisor < 0)
             bs({0x48, 0xF7, 0xD8});                  // neg rax
@@ -656,7 +677,7 @@ private:
     bool emit_binary_immediate(const Node &node, bool materialize) {
         if (!optimise_ || node.rhs->kind != NodeKind::Number
                 || node.rhs->value < -128 || node.rhs->value > 127
-                || node.op == BinOp::Div)
+                || node.op == BinOp::Div || node.op == BinOp::Rem)
             return false;
 
         compile_node(*node.lhs);

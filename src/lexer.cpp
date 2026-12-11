@@ -102,6 +102,7 @@ std::vector<Token> tokenize(const std::string &source) {
             case '-': kind = TokKind::Minus;     break;
             case '*': kind = TokKind::Star;      break;
             case '/': kind = TokKind::Slash;     break;
+            case '%': kind = TokKind::Percent;   break;
             case '<': kind = TokKind::Lt;        break;
             case '>': kind = TokKind::Gt;        break;
             case '=': kind = TokKind::Assign;    break;

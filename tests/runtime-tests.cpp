@@ -181,7 +181,7 @@ public:
             return "(" + name + "=" + expression(depth - 1) + ")";
         }
         static const std::vector<std::string> operators = {
-            "+", "-", "*", "/", "+", "-", "*", "/", "<", ">=", "==", "!="
+            "+", "-", "*", "/", "+", "-", "*", "/", "%", "<", ">=", "==", "!="
         };
         const std::string op = operators[pick(operators.size())];
         const std::string left = expression(depth - 1);
@@ -309,6 +309,10 @@ void test_power_of_two_division() {
                                          + "; dividend / " + literal(divisor) + ";", true);
             check(JitBuffer(program.code).run(program.entry_offset) == dividend / divisor,
                   "signed constant division " + division);
+            const auto remainder = compile("let dividend = " + literal(dividend)
+                                           + "; dividend % " + literal(divisor) + ";", true);
+            check(JitBuffer(remainder.code).run(remainder.entry_offset) == dividend % divisor,
+                  "signed remainder " + literal(dividend) + " % " + literal(divisor));
         }
     }
 }
