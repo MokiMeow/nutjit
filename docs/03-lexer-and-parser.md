@@ -40,3 +40,11 @@ declare it. A declaration made only inside a `while` does not survive because
 the loop may execute zero times. These rules prevent the JIT from loading an
 uninitialized frame slot and ensure the interpreter and JIT reject the same
 invalid program.
+
+### Choose a value
+
+`let larger = a > b ? a : b;` evaluates the condition once. A nonzero
+value selects the first arm. Only the selected expression runs, but both
+are checked for undefined names. The operator binds below `||` and above
+assignment. Choices nest to the right, so `x ? a : y ? b : c` falls back
+to the choice on y. Both arms reuse the existing If node's tail-call rules.

@@ -7,6 +7,7 @@ All notable changes to nutjit are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Choose values lazily with `condition ? yes : no`.
 
 - Reuse signed comparison flags for native `if` and `while` branches.
 

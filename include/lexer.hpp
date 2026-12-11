@@ -10,7 +10,7 @@ enum class TokKind {
     Plus, Minus, Star, Slash,
     Lt, Gt, Le, Ge, EqEq, NotEq, Assign,
     And, Or, Not,
-    LParen, RParen, LBrace, RBrace, Comma, Semicolon,
+    LParen, RParen, LBrace, RBrace, Comma, Semicolon, Question, Colon,
     End,
 };
 

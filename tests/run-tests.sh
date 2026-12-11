@@ -70,6 +70,14 @@ check_division_error() {
 }
 
 echo "----- arithmetic (milestone 0) -----"
+check "0 ? 1 / 0 : 42;" 42
+check "1 || 0 ? 6 * 7 : 0;" 42
+check "0 ? 1 : 1 ? 42 : 3;" 42
+check "let x = 0; x ? x = 9 : x = 7; x;" 7
+check "fn abs(x) { return x < 0 ? -x : x; } abs(-42);" 42
+check "fn sum(n, a) { return n ? sum(n-1, a+n) : a; } sum(100, 0);" 5050
+check_error "1 ? 2;"
+check_error "1 ? 2 : missing;"
 check "1;"                                   1
 check "1 + 2;"                               3
 check "7 - 9;"                               -2

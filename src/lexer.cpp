@@ -110,6 +110,8 @@ std::vector<Token> tokenize(const std::string &source) {
             case ')': kind = TokKind::RParen;    break;
             case '{': kind = TokKind::LBrace;    break;
             case '}': kind = TokKind::RBrace;    break;
+            case '?': kind = TokKind::Question;  break;
+            case ':': kind = TokKind::Colon;     break;
             case ',': kind = TokKind::Comma;     break;
             case ';': kind = TokKind::Semicolon; break;
             default:

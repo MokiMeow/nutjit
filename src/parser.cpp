@@ -12,7 +12,7 @@
  *               | block
  *               | expr ';'
  *   expr       := assignment
- *   assignment := IDENT '=' assignment | logic_or
+ *   assignment := IDENT '=' assignment | logic_or ('?' expr ':' expr)?
  *   logic_or   := logic_and ('||' logic_and)*
  *   logic_and  := comparison ('&&' comparison)*
  *   comparison := sum (('<'|'>'|'<='|'>='|'=='|'!=') sum)*
@@ -194,7 +194,17 @@ private:
             node->rhs = parse_assignment();
             return node;
         }
-        return parse_logic_or();
+        auto condition = parse_logic_or();
+        if (peek().kind != TokKind::Question)
+            return condition;
+
+        // If already yields the selected value and propagates tail position.
+        auto choice = Node::make(NodeKind::If, advance().pos);
+        choice->lhs = std::move(condition);
+        choice->then_branch = parse_expr();
+        expect(TokKind::Colon, "expected ':' in conditional expression");
+        choice->else_branch = parse_expr();
+        return choice;
     }
 
     NodePtr parse_logic_or() {
