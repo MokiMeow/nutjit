@@ -12,6 +12,7 @@
 #include <unistd.h>
 #include <sys/mman.h>
 
+#include "diagnostic.hpp"
 #include "jitmem.hpp"
 
 JitBuffer::JitBuffer(const std::vector<uint8_t> &code) {
@@ -61,11 +62,11 @@ int64_t JitBuffer::run(size_t entry_offset) const {
     case RuntimeError::None:
         return result.value;
     case RuntimeError::DivisionByZero:
-        throw std::runtime_error("division by zero at offset " + std::to_string(result.value));
+        throw SourceError(result.value, "division by zero");
     case RuntimeError::DivisionOverflow:
-        throw std::runtime_error("division overflow at offset " + std::to_string(result.value));
+        throw SourceError(result.value, "division overflow");
     case RuntimeError::BudgetExhausted:
-        throw std::runtime_error("execution budget exhausted at offset " + std::to_string(result.value));
+        throw SourceError(result.value, "execution budget exhausted");
     }
     throw std::runtime_error("jit: unknown runtime error");
 }

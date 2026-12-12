@@ -7,6 +7,13 @@ All notable changes to nutjit are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Check an expression, file or multiline stream with `--check` before
+  execution. See the source line and caret in terminals, the REPL and
+  redirected output with `--context`. File reads now distinguish empty input
+  from read failures.
+- Compute signed remainders with `%` in the interpreter and both JIT modes.
+
+- Choose values lazily with `condition ? yes : no`.
 
 - Reuse signed comparison flags for native `if` and `while` branches.
 

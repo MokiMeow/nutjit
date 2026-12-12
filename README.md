@@ -83,7 +83,15 @@ recursion. The validator rejects unknown names, duplicate functions or
 parameters, wrong call arity, top-level `return`, and variables that are not
 definitely declared on every control-flow path. Addition, subtraction and
 multiplication wrap modulo 2^64. Division truncates toward zero and reports
-zero divisors or the unrepresentable `INT64_MIN / -1` quotient.
+zero divisors or the unrepresentable `INT64_MIN / -1` quotient. Remainder
+(`%`) has the same precedence and error checks as division. A nonzero
+remainder takes the sign of the dividend, so `-7 % 3` is `-1`.
+
+Use Euclid's algorithm to find the greatest common divisor of two numbers.
+
+```sh
+./build/nutjit 'fn gcd(a,b) { return b ? gcd(b, a % b) : a; } gcd(1071,462);'  # 21
+```
 
 `!` tests for zero, `&&` evaluates its right operand only when the left
 is nonzero, and `||` evaluates its right operand only when the left is zero.
@@ -167,6 +175,28 @@ make bench
 ./build/nutjit --file program.nut
 ./build/nutjit --repl      # successful variables/functions persist
 ```
+
+## Check a program without running it
+
+Use `--check` to catch syntax errors, missing variables and incorrect function
+calls before execution. Try a program with a missing quantity.
+
+```sh
+./build/nutjit --check 'let price = 20; price * quantity;'
+```
+
+```text
+nutjit: undefined variable 'quantity' at offset 24
+  --> <input>:1:25
+  1 | let price = 20; price * quantity;
+    |                         ^
+```
+
+A valid program passes silently. Use `--check --file program.nut` for a file,
+or pipe a complete program into `--check`. A runtime failure such as division
+by zero can still occur when you run a valid program. The terminal and REPL
+also show source lines for positioned runtime errors. Use `--context` to keep
+them in redirected logs. [Diagnostic details](docs/09-testing-and-debugging.md#source-diagnostics)
 
 ## Status
 

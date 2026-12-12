@@ -16,7 +16,7 @@ One function implements each precedence level:
 ```
 comparison := sum (('<' | '>' | '<=' | '>=' | '==' | '!=') sum)*
 sum        := product (('+' | '-') product)*
-product    := unary (('*' | '/') unary)*
+product    := unary (('*' | '/' | '%') unary)*
 unary      := '-' unary | primary
 primary    := NUMBER | IDENT | call | '(' comparison ')'
 ```
@@ -27,7 +27,12 @@ the next tighter level gives precedence without a table.
 
 ## Semantic validation
 
-Parsing is followed by a pass that collects function signatures and checks:
+The CLI's `--check` path stops immediately after `parse` returns. That call
+includes semantic validation. Checking a program never enters the optimizer,
+the code generator or the interpreter. For example, `while (1) {}` passes
+validation immediately.
+
+The validator collects function signatures and checks the following conditions.
 
 - duplicate function names and duplicate parameters,
 - unknown functions and wrong call arity,
@@ -40,3 +45,11 @@ declare it. A declaration made only inside a `while` does not survive because
 the loop may execute zero times. These rules prevent the JIT from loading an
 uninitialized frame slot and ensure the interpreter and JIT reject the same
 invalid program.
+
+### Choose a value
+
+`let larger = a > b ? a : b;` evaluates the condition once. A nonzero
+value selects the first arm. Only the selected expression runs, but both
+are checked for undefined names. The operator binds below `||` and above
+assignment. Choices nest to the right, so `x ? a : y ? b : c` falls back
+to the choice on y. Both arms reuse the existing If node's tail-call rules.

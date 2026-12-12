@@ -38,6 +38,12 @@ common `push`/`pop` pair and has a safe spill path.
   inputs to preserve rounding toward zero. Negative divisors negate the
   quotient. Divisors of zero or minus one keep the runtime checks and
   source offsets. [LLVM signed division expansion](https://llvm.org/doxygen/ExpandIRInsts_8cpp_source.html)
+- Remainder normally reads RDX after checked `idiv`. For a constant divisor
+  of magnitude 2^k (k > 0), add the same bias used for division, keep the
+  low k bits, then subtract the bias. For example, `-7 % 4` becomes
+  `((-7 + 3) & 3) - 3`, or -3. Masks wider than 31 bits use a left shift
+  followed by a logical right shift because x86-64 sign-extends the
+  immediate in `and rax, imm32`. A divisor of 1 still evaluates the dividend.
 - If a comparison feeds an `if` or `while` directly, the emitter branches
   on the signed comparison flags. A false `if` without an else still returns
   zero. [Intel instruction reference](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html)
