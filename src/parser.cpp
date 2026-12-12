@@ -30,6 +30,7 @@
 #include <string>
 #include <utility>
 
+#include "diagnostic.hpp"
 #include "parser.hpp"
 
 namespace {
@@ -65,8 +66,7 @@ private:
 
     void expect(TokKind kind, const char *what) {
         if (peek().kind != kind)
-            throw std::runtime_error(std::string("syntax error: ") + what
-                                     + " at offset " + std::to_string(peek().pos));
+            throw SourceError(peek().pos, std::string("syntax error: ") + what);
         index_++;
     }
 
@@ -74,23 +74,19 @@ private:
         const size_t pos = peek().pos;
         expect(TokKind::Fn, "expected 'fn'");
         if (peek().kind != TokKind::Ident)
-            throw std::runtime_error("syntax error: expected a function name at offset "
-                                     + std::to_string(peek().pos));
+            throw SourceError(peek().pos, "syntax error: expected a function name");
         auto fn = Node::make(NodeKind::Function, pos);
         fn->name = advance().text;
 
         expect(TokKind::LParen, "expected '(' after the function name");
         while (peek().kind != TokKind::RParen) {
             if (peek().kind != TokKind::Ident)
-                throw std::runtime_error("syntax error: expected a parameter name at offset "
-                                         + std::to_string(peek().pos));
+                throw SourceError(peek().pos, "syntax error: expected a parameter name");
             const Token &param_token = advance();
             const std::string param = param_token.text;
             if (std::find(fn->params.begin(), fn->params.end(), param)
                     != fn->params.end()) {
-                throw std::runtime_error(
-                    "duplicate parameter '" + param + "' at offset "
-                    + std::to_string(param_token.pos));
+                throw SourceError(param_token.pos, "duplicate parameter '" + param + "'");
             }
             fn->params.push_back(param);
             if (!match(TokKind::Comma))
@@ -99,8 +95,8 @@ private:
         expect(TokKind::RParen, "expected ')' after the parameters");
 
         if (fn->params.size() > 6)
-            throw std::runtime_error("functions take at most 6 parameters (System V "
-                                     "passes the first six in registers)");
+            throw SourceError(pos, "functions take at most 6 parameters (System V "
+                                   "passes the first six in registers)");
 
         fn->then_branch = parse_block();
         return fn;
@@ -112,7 +108,7 @@ private:
         auto block = Node::make(NodeKind::Block, pos);
         while (peek().kind != TokKind::RBrace) {
             if (peek().kind == TokKind::End)
-                throw std::runtime_error("syntax error: unclosed '{'");
+                throw SourceError(pos, "syntax error: unclosed '{'");
             block->body.push_back(parse_statement());
         }
         expect(TokKind::RBrace, "expected '}'");
@@ -124,8 +120,7 @@ private:
             const size_t pos = peek().pos;
             advance();
             if (peek().kind != TokKind::Ident)
-                throw std::runtime_error("syntax error: expected a name after 'let' at offset "
-                                         + std::to_string(peek().pos));
+                throw SourceError(peek().pos, "syntax error: expected a name after 'let'");
             auto let = Node::make(NodeKind::Let, pos);
             let->name = advance().text;
             expect(TokKind::Assign, "expected '=' in a let binding");
@@ -304,7 +299,7 @@ private:
                 }
                 expect(TokKind::RParen, "expected ')' after the arguments");
                 if (call->args.size() > 6)
-                    throw std::runtime_error("calls take at most 6 arguments");
+                    throw SourceError(ident.pos, "calls take at most 6 arguments");
                 return call;
             }
             return Node::var(std::move(name), ident.pos);
@@ -316,8 +311,7 @@ private:
             return node;
         }
 
-        throw std::runtime_error("syntax error: expected an expression at offset "
-                                 + std::to_string(peek().pos));
+        throw SourceError(peek().pos, "syntax error: expected an expression");
     }
 };
 
@@ -325,7 +319,7 @@ using Names = std::set<std::string>;
 using Signatures = std::map<std::string, size_t>;
 
 [[noreturn]] void semantic_error(const Node &node, const std::string &message) {
-    throw std::runtime_error(message + " at offset " + std::to_string(node.pos));
+    throw SourceError(node.pos, message);
 }
 
 void validate_node(const Node &node, Names &defined,

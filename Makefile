@@ -45,6 +45,7 @@ run: $(BIN)
 
 test: $(BIN) $(RUNTIME_TEST)
 	@bash tests/run-tests.sh $(BIN)
+	@bash tests/check-diagnostics.sh $(BIN)
 	@bash tests/check-encodings.sh $(BIN)
 	@$(RUNTIME_TEST)
 

@@ -26,6 +26,27 @@ nutjit tests behavior and encoding independently.
 The REPL tests confirm that a failed input does not persist assignments or
 function definitions, and that the last successful session still works.
 
+## Source diagnostics
+
+`--check` accepts one source string or one `--file` path. With neither it
+reads standard input to EOF, including newlines. Empty input is a valid
+empty program. Exit 0 means validation passed, 1 means a source or input
+error, and 2 means incompatible CLI options. Check mode rejects execution
+options such as `--budget`, `--dump`, `--repl` and `--bench`.
+
+Source errors retain a zero-based byte offset. The location below the
+message gives a one-based line and byte column. Tabs expand to four-cell
+stops in the excerpt. Long lines show a window around the caret and bytes
+outside printable ASCII appear as question marks. A REPL location refers to
+the replayed program, which includes successful inputs and the current
+attempt. For a failed function call the caret can point to an earlier
+definition.
+
+Ordinary redirected execution keeps a single error line by default.
+Terminals, `--context` and `--check` include the excerpt. Tests in
+`tests/check-diagnostics.sh` cover both JIT modes and the interpreter,
+including multiline input, error recovery and a never-executed infinite loop.
+
 ## Host sanitizers and incremental builds
 
 ```bash

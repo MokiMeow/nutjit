@@ -27,7 +27,12 @@ the next tighter level gives precedence without a table.
 
 ## Semantic validation
 
-Parsing is followed by a pass that collects function signatures and checks:
+The CLI's `--check` path stops immediately after `parse` returns. That call
+includes semantic validation. Checking a program never enters the optimizer,
+the code generator or the interpreter. For example, `while (1) {}` passes
+validation immediately.
+
+The validator collects function signatures and checks the following conditions.
 
 - duplicate function names and duplicate parameters,
 - unknown functions and wrong call arity,

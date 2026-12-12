@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "diagnostic.hpp"
 #include "lexer.hpp"
 
 namespace {
@@ -61,9 +62,7 @@ std::vector<Token> tokenize(const std::string &source) {
                    && std::isdigit(static_cast<unsigned char>(source[i]))) {
                 const int digit = source[i] - '0';
                 if (value > (std::numeric_limits<int64_t>::max() - digit) / 10) {
-                    throw std::runtime_error(
-                        "integer literal out of range at offset "
-                        + std::to_string(start));
+                    throw SourceError(start, "integer literal out of range");
                 }
                 value = value * 10 + digit;
                 i++;
@@ -116,8 +115,9 @@ std::vector<Token> tokenize(const std::string &source) {
             case ',': kind = TokKind::Comma;     break;
             case ';': kind = TokKind::Semicolon; break;
             default:
-                throw std::runtime_error("unexpected character '" + std::string(1, c)
-                                         + "' at offset " + std::to_string(i));
+                if (c < ' ' || c > '~')
+                    throw SourceError(i, "unexpected non-printing byte");
+                throw SourceError(i, "unexpected character '" + std::string(1, c) + "'");
             }
             i += 1;
         }

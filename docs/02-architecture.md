@@ -24,6 +24,7 @@ correctness oracle and benchmark baseline.
 | Optimizer/codegen | `src/codegen.cpp` | folding, register/spill policy, instruction encoding, patches |
 | Interpreter | `src/interp.cpp` | independent AST evaluation |
 | JIT memory | `src/jitmem.cpp` | page allocation, W^X transition, entry bounds, runtime status, lifetime |
+| Diagnostics | `include/diagnostic.hpp`, `src/diagnostic.cpp` | retain source offsets and render a line with the error marked |
 | CLI | `src/main.cpp` | modes, persistent REPL, benchmark, error reporting |
 
 ## Backend model

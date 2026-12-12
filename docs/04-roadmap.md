@@ -11,7 +11,7 @@ polish gaps found after the original v1.0 release.
 | 3 | Loops | `while` and backward jumps |
 | 4 | Functions | arguments, calls, returns, recursion |
 | 5 | Optimisation | folding, immediates, scratch registers, interpreter oracle |
-| 6 | Polish | persistent REPL, median benchmark, tests, demo, CI, releases |
+| 6 | Polish | persistent REPL, source diagnostics, validation mode, median benchmark, tests, demo, CI, releases |
 
 ## Representative verified result
 

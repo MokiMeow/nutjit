@@ -4,6 +4,7 @@
  *   nutjit --dump "1+2"             also print the machine code
  *   nutjit --interp "..."           run through the reference interpreter
  *   nutjit --file program.nut       run a file
+ *   nutjit --check --file demo.nut  validate without executing
  *   nutjit --repl                   interactive
  *   nutjit --bench                  JIT vs interpreter on fib(30)
  */
@@ -15,12 +16,13 @@
 #include <fstream>
 #include <iostream>
 #include <optional>
-#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
+#include <unistd.h>
 
 #include "codegen.hpp"
+#include "diagnostic.hpp"
 #include "interp.hpp"
 #include "jitmem.hpp"
 #include "lexer.hpp"
@@ -157,7 +159,7 @@ int benchmark() {
     return 0;
 }
 
-int repl(bool optimise, std::optional<uint64_t> budget) {
+int repl(bool optimise, std::optional<uint64_t> budget, bool context) {
     std::printf("nutjit REPL — expressions and definitions are compiled to machine code.\n");
     std::printf("Successful inputs persist across lines. Ctrl-D to exit.\n\n");
 
@@ -189,6 +191,10 @@ int repl(bool optimise, std::optional<uint64_t> budget) {
             } else {
                 std::printf("%lld\n", (long long)result);
             }
+        } catch (const SourceError &error) {
+            std::printf("error: %s\n", error.what());
+            if (context)
+                std::cout << source_context(program, error.offset(), "<repl>");
         } catch (const std::exception &error) {
             std::printf("error: %s\n", error.what());
         }
@@ -197,26 +203,42 @@ int repl(bool optimise, std::optional<uint64_t> budget) {
     return 0;
 }
 
+// Streambuf insertion cannot distinguish an empty input from a read failure.
+std::string read_source(std::istream &input, const std::string &label) {
+    std::string source;
+    char chunk[8192];
+    do {
+        input.read(chunk, sizeof(chunk));
+        source.append(chunk, size_t(input.gcount()));
+    } while (input);
+    if (input.bad() || !input.eof())
+        throw std::runtime_error("cannot read '" + label + "'");
+    return source;
+}
+
 std::string read_file(const std::string &path) {
     std::ifstream file(path);
     if (!file)
         throw std::runtime_error("cannot open '" + path + "'");
-    std::ostringstream out;
-    out << file.rdbuf();
-    return out.str();
+    return read_source(file, path);
 }
 
 } // namespace
 
 int main(int argc, char **argv) {
     bool dump = false, use_interp = false, optimise = true;
-    bool interactive = false, bench = false;
+    bool interactive = false, bench = false, check = false, context = false;
+    size_t inputs = 0;
+    std::string label = "<stdin>";
+    bool from_file = false;
     std::optional<uint64_t> budget;
     std::string source;
 
     for (int i = 1; i < argc; i++) {
         const std::string arg = argv[i];
         if (arg == "--dump")        dump = true;
+        else if (arg == "--check")   check = true;
+        else if (arg == "--context") context = true;
         else if (arg == "--interp") use_interp = true;
         else if (arg == "--no-opt") optimise = false;
         else if (arg == "--bench")  bench = true;
@@ -238,12 +260,26 @@ int main(int argc, char **argv) {
         }
         else if (arg == "--file") {
             if (++i >= argc) { std::fprintf(stderr, "--file needs a path\n"); return 2; }
-            try { source = read_file(argv[i]); }
-            catch (const std::exception &e) { std::fprintf(stderr, "nutjit: %s\n", e.what()); return 1; }
+            ++inputs;
+            label = argv[i];
+            from_file = true;
         }
-        else source = arg;
+        else {
+            ++inputs;
+            from_file = false;
+            source = arg;
+            label = "<input>";
+        }
     }
 
+    if (check && inputs > 1) {
+        std::fprintf(stderr, "nutjit: --check takes a single program\n");
+        return 2;
+    }
+    if (check && (interactive || bench || dump || use_interp || !optimise || budget)) {
+        std::fprintf(stderr, "nutjit: --check cannot be combined with execution options\n");
+        return 2;
+    }
     if (bench) {
         if (budget || interactive) {
             std::fprintf(stderr, "nutjit: --bench requires an unmetered run\n");
@@ -252,21 +288,36 @@ int main(int argc, char **argv) {
         return benchmark();
     }
     if (interactive)
-        return repl(optimise, budget);
-
-    if (source.empty() && !std::getline(std::cin, source)) {
-        std::fprintf(stderr,
-                     "usage: nutjit [--dump] [--interp] [--no-opt] [--budget N] \"<program>\"\n"
-                     "       nutjit [--budget N] --file <path> | --repl\n"
-                     "       nutjit --bench\n");
-        return 2;
-    }
+        return repl(optimise, budget, context || isatty(STDOUT_FILENO));
 
     try {
+        if (from_file) {
+            source = read_file(label);
+        } else if (inputs == 0 && check) {
+            source = read_source(std::cin, label);
+        } else if (inputs == 0 && !std::getline(std::cin, source)) {
+            std::fprintf(stderr,
+                         "usage: nutjit [--context] [--dump] [--interp] [--no-opt] [--budget N] \"<program>\"\n"
+                         "       nutjit [--budget N] --file <path> | --repl\n"
+                         "       nutjit --check [--file <path> | \"<program>\"]\n"
+                         "       nutjit --bench\n");
+            return 2;
+        }
+
+        if (check) {
+            // parse() performs semantic validation. Never emit or execute code.
+            (void)parse(tokenize(source));
+            return 0;
+        }
         const int64_t result = use_interp ? interp_run(source, budget)
                                           : jit_run(source, dump, optimise, budget);
         std::printf("%lld\n", (long long)result);
         return 0;
+    } catch (const SourceError &error) {
+        std::fprintf(stderr, "nutjit: %s\n", error.what());
+        if (check || context || isatty(STDERR_FILENO))
+            std::cerr << source_context(source, error.offset(), label);
+        return 1;
     } catch (const std::exception &error) {
         std::fprintf(stderr, "nutjit: %s\n", error.what());
         return 1;
